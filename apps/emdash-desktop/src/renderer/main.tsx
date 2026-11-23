@@ -17,6 +17,7 @@ import { getSidebarStore } from '@core/features/workbench/contributions/browser/
 import {
   workbenchSidebarGroupsMemento,
   workbenchSidebarMemento,
+  workbenchSidebarPinsMemento,
 } from '@core/features/workbench/contributions/mementos';
 import { appStoreContributions } from '@core/manifests/browser/app-scoped-stores';
 import { featureViewRuntimes } from '@core/manifests/browser/browser-contributions';
@@ -137,6 +138,7 @@ async function bootstrap() {
   const legacyNavigationHandle = appSpace.handle(workbenchNavigationMemento);
   const sidebarHandle = appSpace.handle(workbenchSidebarMemento);
   const sidebarGroupsHandle = appSpace.handle(workbenchSidebarGroupsMemento);
+  const sidebarPinsHandle = appSpace.handle(workbenchSidebarPinsMemento);
   const projectsLoaded = getProjectManagerStore()
     .load()
     .then(() => bootMark('projects-loaded'));
@@ -149,6 +151,7 @@ async function bootstrap() {
     getNavigation().attachMemento(historyHandle, legacyNavigationHandle);
     getSidebarStore().attachMemento(sidebarHandle);
     getSidebarStore().attachGroupsMemento(sidebarGroupsHandle);
+    getSidebarStore().attachPinsMemento(sidebarPinsHandle);
     wireNavigationTelemetry(getNavigation());
   });
   const sidebarInitialized = Promise.all([navigationRestored, projectsLoaded]).then(() => {

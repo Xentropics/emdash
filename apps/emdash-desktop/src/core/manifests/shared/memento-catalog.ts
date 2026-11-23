@@ -16,6 +16,7 @@ import {
   workbenchPanelLayoutsMemento,
   workbenchSidebarGroupsMemento,
   workbenchSidebarMemento,
+  workbenchSidebarPinsMemento,
 } from '@core/features/workbench/contributions/mementos';
 import type { MementoCatalogEntry } from '@core/primitives/mementos/api';
 import { workbenchHistoryMemento } from '@core/primitives/navigation/api/mementos';
@@ -41,6 +42,7 @@ export const mementoCatalog: readonly MementoCatalogEntry[] = [
   workbenchPanelLayoutsMemento,
   workbenchSidebarMemento,
   workbenchSidebarGroupsMemento,
+  workbenchSidebarPinsMemento,
   workbenchHistoryMemento,
 ];
 
