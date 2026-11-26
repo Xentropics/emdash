@@ -23,6 +23,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { defaultRangeExtractor, useVirtualizer } from '@tanstack/react-virtual';
+import { Pin } from 'lucide-react';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { projectViewDef } from '@core/features/projects/contributions/views';
@@ -40,8 +41,10 @@ import {
   projectDropIndex,
   projectPlacementAfterMove,
 } from './group-drop-target';
+import { pinTaskAt } from './pinned-task-list';
 import { SidebarProjectGroupItem } from './project-group-item';
 import { SidebarProjectItem } from './project-item';
+import { SidebarScrollFade } from './scroll-fade';
 import { SidebarTaskItem } from './task-item';
 
 const ROW_HEIGHT = 32;
@@ -126,6 +129,11 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
     parseDndId(activeDragId)?.kind === 'project' &&
     sidebar.projectGroups.length > 0 &&
     sidebar.projectSections[0]?.projectIds.length === 0;
+  const draggedTask = activeDragId ? parseDndId(activeDragId) : null;
+  // Dragging a task above the project list pins it (see `sidebarCollision`).
+  const showPinTarget =
+    draggedTask?.kind === 'task' &&
+    getTaskStore(draggedTask.projectId, draggedTask.taskId)?.data.isPinned === false;
   // Folding removes rows above the dragged one. Until the pointer leaves the
   // picked-up row, reserve their space instead of scrolling (which the browser
   // clamps near the top), so the row stays under the pointer and a drop without
@@ -217,7 +225,7 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
     const id = String(event.active.id);
     const dragged = parseDndId(id);
     setActiveDragId(id);
-    if (!dragged || dragged.kind === 'task' || dragged.kind === 'ungroup-target') return;
+    if (!dragged || (dragged.kind !== 'group' && dragged.kind !== 'project')) return;
     const index = allDndIds.indexOf(id);
     if (index !== -1) setDragStart({ index, totalSize: virtualizer.getTotalSize(), moved: false });
     sidebar.beginDragFold(dragged.kind);
@@ -260,7 +268,8 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
 
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
-    endDrag(over ? applyDrop(rows, String(active.id), String(over.id)) : undefined);
+    const pointerY = pointerClientY(event);
+    endDrag(over ? applyDrop(rows, String(active.id), String(over.id), pointerY) : undefined);
   }
 
   return (
@@ -278,6 +287,7 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
       <SortableContext items={allDndIds} strategy={sortingStrategy}>
         <div className="relative flex min-h-0 flex-1 flex-col">
           {showUngroupTarget && <UngroupTarget />}
+          {showPinTarget && <PinTarget />}
           <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-3 pt-1 pb-3">
             <div
               style={{
@@ -291,6 +301,7 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
               })}
             </div>
           </div>
+          <SidebarScrollFade scrollRef={scrollRef} />
         </div>
       </SortableContext>
       <DragOverlay dropAnimation={null}>
@@ -352,12 +363,14 @@ const toGroupDndId = (id: string) => `group::${id}`;
 const toProjectDndId = (id: string) => `proj::${id}`;
 const toTaskDndId = (projectId: string, taskId: string) => `task::${projectId}::${taskId}`;
 const UNGROUP_TARGET_DND_ID = 'ungroup-target';
+const PIN_TARGET_DND_ID = 'pin-target';
 
 type SidebarDndId =
   | { kind: 'group'; groupId: string }
   | { kind: 'project'; projectId: string }
   | { kind: 'task'; projectId: string; taskId: string }
-  | { kind: 'ungroup-target' };
+  | { kind: 'ungroup-target' }
+  | { kind: 'pin-target' };
 
 function rowToDndId(row: SidebarRow): string {
   if (row.kind === 'group') return toGroupDndId(row.groupId);
@@ -367,6 +380,7 @@ function rowToDndId(row: SidebarRow): string {
 
 function parseDndId(id: string): SidebarDndId | null {
   if (id === UNGROUP_TARGET_DND_ID) return { kind: 'ungroup-target' };
+  if (id === PIN_TARGET_DND_ID) return { kind: 'pin-target' };
   if (id.startsWith('group::')) return { kind: 'group', groupId: id.slice(7) };
   if (id.startsWith('proj::')) return { kind: 'project', projectId: id.slice(6) };
   if (id.startsWith('task::')) {
@@ -381,11 +395,18 @@ function parseDndId(id: string): SidebarDndId | null {
  * the drop is plain sortable semantics: the dragged row takes the place of the
  * row it is over, exactly as the sliding rows show. Group drags only target
  * group headers, project drags projects and headers, task drags the tasks of
- * their own project.
+ * their own project. A task dragged above the list (onto the "Projects" header
+ * or the Pinned list) is over the pin target.
  */
 const sidebarCollision: CollisionDetection = (args) => {
   const dragged = parseDndId(String(args.active.id));
-  if (!dragged || dragged.kind === 'ungroup-target') return [];
+  if (!dragged || dragged.kind === 'ungroup-target' || dragged.kind === 'pin-target') return [];
+  if (dragged.kind === 'task' && args.pointerCoordinates) {
+    const pinRect = args.droppableRects.get(PIN_TARGET_DND_ID);
+    if (pinRect && args.pointerCoordinates.y < pinRect.top + pinRect.height) {
+      return [{ id: PIN_TARGET_DND_ID }];
+    }
+  }
   // The dragged row's own spot stays a target ("stay here"); without it the
   // nearest neighbour counts as hovered and slides as soon as a drag starts.
   const containers = args.droppableContainers.filter((c) => {
@@ -417,14 +438,23 @@ const sidebarCollision: CollisionDetection = (args) => {
 function applyDrop(
   rows: SidebarRow[],
   activeId: string,
-  overId: string
+  overId: string,
+  pointerY: number | undefined
 ): string | null | undefined {
   const sidebar = getSidebarStore();
   const ids = rows.map(rowToDndId);
   const from = ids.indexOf(activeId);
   const to = ids.indexOf(overId);
   const dragged = parseDndId(activeId);
-  if (!dragged || dragged.kind === 'ungroup-target') return undefined;
+  if (!dragged || dragged.kind === 'ungroup-target' || dragged.kind === 'pin-target') {
+    return undefined;
+  }
+  if (dragged.kind === 'task' && overId === PIN_TARGET_DND_ID) {
+    if (pointerY === undefined)
+      void getTaskStore(dragged.projectId, dragged.taskId)?.setPinned(true);
+    else pinTaskAt(dragged.projectId, dragged.taskId, pointerY);
+    return undefined;
+  }
   if (dragged.kind === 'project' && overId === UNGROUP_TARGET_DND_ID) {
     sidebar.placeProject(dragged.projectId, null, 0);
     return null;
@@ -465,9 +495,15 @@ function applyDrop(
   return undefined;
 }
 
+/** Where the pointer was when a drag ended, from where it started plus how far it moved. */
+function pointerClientY({ activatorEvent, delta }: DragEndEvent): number | undefined {
+  if (activatorEvent instanceof MouseEvent) return activatorEvent.clientY + delta.y;
+  return undefined;
+}
+
 function DragOverlayContent({ dndId }: { dndId: string }) {
   const parsed = parseDndId(dndId);
-  if (!parsed || parsed.kind === 'ungroup-target') return null;
+  if (!parsed || parsed.kind === 'ungroup-target' || parsed.kind === 'pin-target') return null;
   return (
     <div className="px-3">
       <div className="rounded-lg bg-background-tertiary-2 shadow-md">
@@ -503,6 +539,32 @@ function UngroupTarget() {
         )}
       >
         No group
+      </div>
+    </div>
+  );
+}
+
+/**
+ * While a task that is not pinned is dragged, covers the "Projects" header as the
+ * drop target for pinning it. Dropping anywhere above the list counts as well
+ * (see `sidebarCollision`), so the Pinned list itself takes the drop too.
+ */
+function PinTarget() {
+  const { setNodeRef, isOver } = useDroppable({ id: PIN_TARGET_DND_ID });
+  return (
+    <div
+      ref={setNodeRef}
+      className="absolute inset-x-0 bottom-full z-10 flex h-[40px] items-center bg-(--em-surface) pr-2.5 pl-3"
+    >
+      <div
+        className={cn(
+          'flex h-8 flex-1 items-center gap-2 rounded-lg border border-dashed border-border px-2 text-sm text-foreground-tertiary-passive',
+          isOver &&
+            'border-foreground-tertiary-passive bg-background-tertiary-2 text-foreground-tertiary'
+        )}
+      >
+        <Pin className="size-3.5" />
+        Pin
       </div>
     </div>
   );
