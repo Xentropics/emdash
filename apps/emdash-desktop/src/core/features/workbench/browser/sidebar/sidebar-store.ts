@@ -233,7 +233,7 @@ export class SidebarStore {
 
   /** The saved order, as `projectId:taskId` keys; empty if the saved value is malformed. */
   private get pinnedOrder(): string[] {
-    const order = (this._pinsHandle?.value ?? this._fallbackPinsState).order;
+    const order = this.pinsState.order;
     return Array.isArray(order) ? order.filter((key) => typeof key === 'string') : [];
   }
 
@@ -254,6 +254,23 @@ export class SidebarStore {
     } else {
       this._fallbackPinsState = { ...this._fallbackPinsState, order };
     }
+  }
+
+  get isPinnedListCollapsed(): boolean {
+    return this.pinsState.collapsed ?? false;
+  }
+
+  toggleCollapsedPinnedList(): void {
+    const collapsed = !this.isPinnedListCollapsed;
+    if (this._pinsHandle) {
+      this._pinsHandle.update((current) => ({ ...current, collapsed }));
+    } else {
+      this._fallbackPinsState = { ...this._fallbackPinsState, collapsed };
+    }
+  }
+
+  private get pinsState(): WorkbenchSidebarPinsState {
+    return this._pinsHandle?.value ?? this._fallbackPinsState;
   }
 
   get isEmpty(): boolean {

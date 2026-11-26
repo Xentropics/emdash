@@ -350,6 +350,20 @@ describe('SidebarStore project ordering', () => {
     } as unknown as Parameters<SidebarStore['attachPinsMemento']>[0]);
     expect(store.pinnedSidebarEntries).toEqual([{ projectId: 'project-1', taskId: 'a' }]);
   });
+
+  it('folds the Pinned list without losing its order', () => {
+    const store = new SidebarStore(projectManagerWithTasks([]));
+    store.setPinnedOrder([{ projectId: 'project-1', taskId: 'a' }]);
+    expect(store.isPinnedListCollapsed).toBe(false);
+
+    store.toggleCollapsedPinnedList();
+    expect(store.isPinnedListCollapsed).toBe(true);
+    store.setPinnedOrder([{ projectId: 'project-1', taskId: 'b' }]);
+    expect(store.isPinnedListCollapsed).toBe(true);
+
+    store.toggleCollapsedPinnedList();
+    expect(store.isPinnedListCollapsed).toBe(false);
+  });
 });
 
 /** Makes the tasks of a test project observable, so reactions see pin changes. */
