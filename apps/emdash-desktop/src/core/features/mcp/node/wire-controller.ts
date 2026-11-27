@@ -16,6 +16,7 @@ import {
   type McpRuntimeBroker,
   type McpRuntimeResolveError as RuntimeResolveError,
 } from '../api/runtime-adapter';
+import type { AutoApproveRequests } from './auto-approve-requests';
 
 export type CreateMcpWireControllerOptions = Readonly<{
   runtimes: McpRuntimeBroker;
@@ -26,6 +27,8 @@ export type CreateMcpWireControllerOptions = Readonly<{
    * list, and this fills in the local URL and bearer token.
    */
   resolveSelfServer?: (providers: string[]) => Result<McpServer, string>;
+  /** Auto-approve requests from MCP clients, waiting for the user's answer. */
+  autoApproveRequests: Pick<AutoApproveRequests, 'host' | 'resolve'>;
 }>;
 
 // Envs are read from Settings in main on every call; inputs are rebuilt field by field.
@@ -53,6 +56,10 @@ export function createMcpWireController(options: CreateMcpWireControllerOptions)
         const input = { providerId, name, providerEnvs: await mcpEnvs(), expectedConfigRoot };
         return client.removeMcpForAgent(input, callOptions(meta));
       }),
+    autoApproveRequests: options.autoApproveRequests.host,
+    resolveAutoApproveRequest: async ({ id, allow }) => {
+      options.autoApproveRequests.resolve(id, allow);
+    },
     listForAgent: ({ host, providerId }, meta) =>
       withAgentConfigResult(options.runtimes, host, async (client) =>
         client.listMcpForAgent(
