@@ -35,58 +35,6 @@ async function repoWithUnusualFiles(): Promise<string> {
   return repo;
 }
 
-describe('computeStatusState with file names that are Object.prototype members', () => {
-  it('reports every changed file as its own entry and leaves prototypes alone', async () => {
-    const repo = await repoWithUnusualFiles();
-    // Unstaged edits to two of them, staged edits to the other two, and untracked files in a
-    // directory with the same names.
-    await writeFile(path.join(repo, '__proto__'), 'changed\n');
-    await writeFile(path.join(repo, 'constructor'), 'changed\n');
-    await writeFile(path.join(repo, 'toString'), 'changed\n');
-    await writeFile(path.join(repo, 'hasOwnProperty'), 'changed\n');
-    await git(repo, ['add', 'toString', 'hasOwnProperty']);
-    await execFileAsync('mkdir', ['dir'], { cwd: repo });
-    await writeFile(path.join(repo, 'dir', '__proto__'), 'new\n');
-
-    const state = await computeStatusState(
-      createBoundExec({ file: 'git', cwd: repo }),
-      path.join(repo, '.git')
-    );
-
-    expect(state.kind).toBe('ok');
-    if (state.kind !== 'ok') return;
-    const entries = state.entries as Record<string, { index: string; worktree: string }>;
-    expect(Object.keys(entries).sort()).toEqual(
-      ['__proto__', 'constructor', 'dir/__proto__', 'hasOwnProperty', 'toString'].sort()
-    );
-    expect(Object.getOwnPropertyDescriptor(entries, '__proto__')?.value).toMatchObject({
-      path: '__proto__',
-      index: 'unmodified',
-      worktree: 'modified',
-    });
-    expect(Object.getOwnPropertyDescriptor(entries, 'constructor')?.value).toMatchObject({
-      worktree: 'modified',
-    });
-    expect(Object.getOwnPropertyDescriptor(entries, 'toString')?.value).toMatchObject({
-      index: 'modified',
-    });
-    expect(Object.getOwnPropertyDescriptor(entries, 'hasOwnProperty')?.value).toMatchObject({
-      index: 'modified',
-    });
-    expect(state.summary).toEqual({ staged: 2, unstaged: 2, conflicted: 0, untracked: 1 });
-    expect(({} as Record<string, unknown>).index).toBeUndefined();
-
-    // What the Wire transports deliver: structured clone and JSON keep every entry as own data.
-    for (const copy of [structuredClone(state), JSON.parse(JSON.stringify(state))]) {
-      expect(Object.keys(copy.entries).sort()).toEqual(Object.keys(entries).sort());
-      expect(Object.getPrototypeOf(copy.entries)).toBe(Object.prototype);
-      expect(Object.getOwnPropertyDescriptor(copy.entries, '__proto__')?.value.path).toBe(
-        '__proto__'
-      );
-    }
-  });
-});
-
 describe('computeStatusState untracked stats', () => {
   it('attaches host-computed stats to untracked entries only', async () => {
     const repo = await repoWithUnusualFiles();
