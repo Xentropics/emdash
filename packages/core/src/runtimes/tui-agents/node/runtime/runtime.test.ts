@@ -199,6 +199,31 @@ describe('TuiAgentsRuntime', () => {
     await runtime.dispose();
   });
 
+  it('resumes at a size the renderer sent before the conversation was resumed', async () => {
+    const { runtime, spawner } = createRuntime();
+    // After an app restart the restored terminal reports its grid before the resume arrives.
+    expect(runtime.resize('conversation-1', 141, 37)).toMatchObject({ success: false });
+
+    await runtime.resumeSession(startInput({ sessionId: 'provider-session', cols: 80, rows: 24 }));
+
+    expect(spawner.specs[0]).toMatchObject({ cols: 141, rows: 37 });
+    await runtime.dispose();
+  });
+
+  it('uses an early size only for the next start', async () => {
+    const { runtime, spawner } = createRuntime();
+    runtime.resize('conversation-1', 141, 37);
+    await runtime.startSession(startInput({ cols: 80, rows: 24 }));
+    await runtime.deleteSession('conversation-1');
+    await runtime.startSession(startInput({ cols: 80, rows: 24 }));
+
+    expect(spawner.specs.map(({ cols, rows }) => ({ cols, rows }))).toEqual([
+      { cols: 141, rows: 37 },
+      { cols: 80, rows: 24 },
+    ]);
+    await runtime.dispose();
+  });
+
   it('reports not-found when resizing a conversation it does not know', () => {
     const { runtime } = createRuntime();
     expect(runtime.resize('missing', 100, 30)).toEqual({
