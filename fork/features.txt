@@ -3,6 +3,8 @@
 # A release that already has the marker file (and the marker text in it, when given)
 # contains the branch, so its commits are skipped. Only commits after the base
 # (default upstream/main) are added; set it for a branch stacked on another one.
+# Backport of upstream PR #3514 (out-of-memory files worker); skipped once a release has it.
+fix/untracked-file-reads|packages/core/src/runtimes/git/node/checkout/ops/untracked-stats.ts||v1.2.13
 feat/sidebar-project-groups|apps/emdash-desktop/src/core/features/workbench/browser/sidebar/group-drop-target.ts|
 feat/folder-dialog-new-folder|apps/emdash-desktop/src/main/core/app/service.ts|'createDirectory'
 feat/sidebar-pin-copies|apps/emdash-desktop/src/core/features/workbench/contributions/mementos.ts|workbench.sidebar-pins
