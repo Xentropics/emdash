@@ -87,12 +87,21 @@ type RetainedOutput = {
   subscribers: number;
 };
 
+const MAX_PENDING_SIZES = 200;
+
 export class TuiAgentsRuntime {
   private readonly registry: PtyRegistry;
   private readonly launchMutex = new KeyedMutex();
   private readonly sessions = new Map<string, TuiAgentSession>();
   private readonly logs = new Map<string, RetainedOutput>();
   private readonly configs = new Map<string, TuiSessionConfig>();
+  /**
+   * Sizes the renderer sent for a conversation this runtime does not know yet. After an app
+   * restart a restored terminal measures and sends its size once, often before its
+   * conversation is started or resumed here; the start then uses it instead of the
+   * (estimated) launch size, which the renderer would otherwise never correct.
+   */
+  private readonly pendingSizes = new Map<string, { cols: number; rows: number }>();
   private readonly generations = new Map<string, number>();
   readonly sessionsLiveModel: TuiSessionsLiveModel;
   readonly agentStatesLiveModel: TuiAgentStatesLiveModel;
@@ -222,6 +231,7 @@ export class TuiAgentsRuntime {
           name: 'config',
           run: (key) => {
             this.configs.delete(key);
+            this.pendingSizes.delete(key);
           },
         },
         {
@@ -318,7 +328,7 @@ export class TuiAgentsRuntime {
       const active = this.sessions.get(input.conversationId);
       if (active?.pty) return ok({ outcome: 'attached' });
 
-      const preparedInput = await this.preparePromptInput(input);
+      const preparedInput = this.withPendingSize(await this.preparePromptInput(input));
       const config: TuiSessionConfig = { input: preparedInput, intent: 'fresh' };
       this.configs.set(input.conversationId, config);
       await this.gitCredentialChannels.hold(input.conversationId, input.gitCredentials);
@@ -361,7 +371,9 @@ export class TuiAgentsRuntime {
       if (active?.pty) return ok({ outcome: 'attached' });
 
       const intent = input.sessionId ? 'resume' : 'fresh';
-      const preparedInput = intent === 'fresh' ? await this.preparePromptInput(input) : input;
+      const preparedInput = this.withPendingSize(
+        intent === 'fresh' ? await this.preparePromptInput(input) : input
+      );
       const config: TuiSessionConfig = {
         input: preparedInput,
         intent,
@@ -449,7 +461,10 @@ export class TuiAgentsRuntime {
   resize(conversationId: string, cols: number, rows: number): Result<void, TuiInputError> {
     const active = this.sessions.get(conversationId);
     const config = this.configs.get(conversationId);
-    if (!active?.pty && !config) return err({ type: 'not-found', conversationId });
+    if (!active?.pty && !config) {
+      this.rememberPendingSize(conversationId, cols, rows);
+      return err({ type: 'not-found', conversationId });
+    }
     // Remember the size even while the agent is still starting: the renderer sends it
     // once, as soon as its terminal mounts, which is often before the process exists.
     // spawnInto applies it, and later respawns start at it instead of the launch size.
@@ -460,6 +475,23 @@ export class TuiAgentsRuntime {
     active.pty.resize(cols, rows);
     this.updateSessionSize(conversationId, cols, rows);
     return ok(undefined);
+  }
+
+  private rememberPendingSize(conversationId: string, cols: number, rows: number): void {
+    this.pendingSizes.delete(conversationId);
+    this.pendingSizes.set(conversationId, { cols, rows });
+    // Sizes for conversations that never start here must not pile up.
+    if (this.pendingSizes.size > MAX_PENDING_SIZES) {
+      const oldest = this.pendingSizes.keys().next().value;
+      if (oldest !== undefined) this.pendingSizes.delete(oldest);
+    }
+  }
+
+  private withPendingSize(input: TuiAgentStartInput): TuiAgentStartInput {
+    const pending = this.pendingSizes.get(input.conversationId);
+    if (!pending) return input;
+    this.pendingSizes.delete(input.conversationId);
+    return { ...input, ...pending };
   }
 
   /** The latest size requested for a conversation, falling back to its launch size. */
