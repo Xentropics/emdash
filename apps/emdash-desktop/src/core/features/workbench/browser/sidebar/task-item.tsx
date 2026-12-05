@@ -17,6 +17,7 @@ import { TaskGitDiffStats } from '@core/features/tasks/contributions/browser/tas
 import { taskViewDef } from '@core/features/tasks/contributions/views';
 import { getTaskWorkspace } from '@core/features/workbench/api/browser/task-composition-selectors';
 import { TaskSidebarTrailingSlot } from '@core/features/workbench/browser/sidebar/task-sidebar-agent-status';
+import { getSidebarStore } from '@core/features/workbench/contributions/browser/app-stores';
 import { useOpenModal } from '@core/manifests/browser/modal-api';
 import {
   useNavigate,
@@ -91,6 +92,10 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
   const showLineChanges = interfaceSettings?.showLeftSidebarLineChanges ?? true;
   const showPrStatus = interfaceSettings?.showLeftSidebarPrStatus ?? true;
   const showTimestamps = interfaceSettings?.showLeftSidebarTimestamps ?? true;
+  const projectPrefix =
+    rowVariant === 'pinned' && (interfaceSettings?.showPinnedProjectPrefix ?? true)
+      ? getSidebarStore().projectPrefixes.get(projectId)
+      : undefined;
   const branchName = git?.branchName ?? undefined;
   const handleReconnect =
     workspaceStore?.connectionState != null ? () => workspaceStore.reconnect() : undefined;
@@ -128,6 +133,11 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
               task.isBootstrapping && 'text-foreground/40'
             )}
           >
+            {projectPrefix && (
+              <span className="font-mono text-xs text-foreground-tertiary-passive">
+                {projectPrefix}:{' '}
+              </span>
+            )}
             {taskName}
           </span>
         </SidebarMenuAction>
@@ -159,10 +169,10 @@ const RenderPrBadge = observer(function RenderPrBadge({ task }: { task: TaskStor
 });
 
 /**
- * Pins a task to the Pinned list at the top, or unpins it. Shown while the row
- * has hover or focus; it keeps its space, so the row doesn't shift, and stays
- * reachable with Tab. In the project list it stays visible on pinned tasks to
- * mark them.
+ * In the project list: a hover button that pins the task, or for a pinned task a
+ * small mark (unpinning happens in the Pinned list). In the Pinned list: a
+ * button that unpins it. The button shows while the row has hover or focus; it
+ * keeps its space, so the row doesn't shift, and stays reachable with Tab.
  */
 export function PinToggle({
   taskName,
@@ -175,8 +185,14 @@ export function PinToggle({
   inPinnedList?: boolean;
   onToggle: () => void;
 }) {
-  const Icon = isPinned && inPinnedList ? PinOff : Pin;
-  const marksPin = isPinned && !inPinnedList;
+  if (isPinned && !inPinnedList) {
+    return (
+      <span role="img" aria-label="Pinned" className="flex size-5 items-center justify-center">
+        <Pin className="size-3 text-foreground-tertiary-passive" />
+      </span>
+    );
+  }
+  const Icon = isPinned ? PinOff : Pin;
   return (
     <Tooltip.Root>
       <Tooltip.Trigger
@@ -184,10 +200,7 @@ export function PinToggle({
           <SidebarItemMiniButton
             type="button"
             aria-label={`${isPinned ? 'Unpin' : 'Pin'} task ${taskName || 'task'}`}
-            className={cn(
-              'focus-visible:ring-ring size-5 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-none',
-              !marksPin && 'opacity-0'
-            )}
+            className="focus-visible:ring-ring size-5 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-none"
             onClick={(e) => {
               e.stopPropagation();
               onToggle();
