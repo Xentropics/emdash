@@ -50,6 +50,7 @@ describe('createMcpWireController', () => {
           headers: { Authorization: 'Bearer secret' },
           providers,
         }),
+      providerSettings: noSettings,
     });
 
     await expect(
@@ -68,6 +69,7 @@ describe('createMcpWireController', () => {
           headers: { Authorization: 'Bearer secret' },
           providers: ['claude'],
         },
+        providerEnvs: {},
       },
       {}
     );
@@ -79,6 +81,7 @@ describe('createMcpWireController', () => {
       autoApproveRequests: new AutoApproveRequests(),
       runtimes: { client: async () => ok({ agentConfig: { saveMcpServer } }) } as never,
       resolveSelfServer: () => err('The Emdash MCP server is not running'),
+      providerSettings: noSettings,
     });
 
     await expect(
@@ -99,6 +102,7 @@ describe('createMcpWireController', () => {
       autoApproveRequests: new AutoApproveRequests(),
       runtimes: { client: async () => ok({ agentConfig: { saveMcpServer } }) } as never,
       resolveSelfServer: resolveSelfServer as never,
+      providerSettings: noSettings,
     });
     const server = {
       name: 'emdash',
@@ -112,7 +116,7 @@ describe('createMcpWireController', () => {
     );
 
     expect(resolveSelfServer).not.toHaveBeenCalled();
-    expect(saveMcpServer).toHaveBeenCalledWith({ server }, {});
+    expect(saveMcpServer).toHaveBeenCalledWith({ server, providerEnvs: {} }, {});
   });
 
   it('does not manage the Emdash entry on a remote host', async () => {
@@ -122,13 +126,14 @@ describe('createMcpWireController', () => {
       autoApproveRequests: new AutoApproveRequests(),
       runtimes: { client: async () => ok({ agentConfig: { saveMcpServer } }) } as never,
       resolveSelfServer: resolveSelfServer as never,
+      providerSettings: noSettings,
     });
     const server = { name: 'emdash', transport: 'http' as const, url: '', providers: ['claude'] };
 
     await controller.call('saveServer', { host: remoteHost, server });
 
     expect(resolveSelfServer).not.toHaveBeenCalled();
-    expect(saveMcpServer).toHaveBeenCalledWith({ server }, {});
+    expect(saveMcpServer).toHaveBeenCalledWith({ server, providerEnvs: {} }, {});
   });
 
   it('resolves the host for the MCP live model', async () => {

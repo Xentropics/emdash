@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { agentsContract } from '@core/features/agents/api';
 import { createAgentsWireController } from '@core/features/agents/node/wire-controller';
 import { mcpContract } from '@core/features/mcp/api';
+import { AutoApproveRequests } from '@core/features/mcp/node/auto-approve-requests';
 import { createMcpWireController } from '@core/features/mcp/node/wire-controller';
 import type { ProviderOverrideSettings } from '@core/services/settings/node/provider-settings-service';
 
@@ -62,6 +63,7 @@ describe('renderer calls cannot supply a provider env', () => {
     const controller = createMcpWireController({
       runtimes: { client: async () => ok({ agentConfig }) } as never,
       providerSettings: fixedSettings,
+      autoApproveRequests: new AutoApproveRequests(),
     });
     const wire = createTestWire(mcpContract, controller);
     const forged = { env: injected, providerEnvs: { claude: injected } } as object;
@@ -266,7 +268,11 @@ describe('Settings env change through updateSettings', () => {
       providerSettings,
       logger,
     });
-    const mcp = createMcpWireController({ runtimes, providerSettings });
+    const mcp = createMcpWireController({
+      runtimes,
+      providerSettings,
+      autoApproveRequests: new AutoApproveRequests(),
+    });
     try {
       await agents.call('updateSettings', {
         host: LOCAL_HOST_REF,
