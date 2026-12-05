@@ -148,7 +148,6 @@ export class SidebarStore {
           ? this.mergeTaskOrder(projectId, tasks)
           : this.sortTasksForSidebar(tasks);
         for (const task of ordered) {
-          if (task.data.isPinned) continue;
           rows.push({ kind: 'task', projectId, taskId: task.data.id });
         }
       }
@@ -156,7 +155,7 @@ export class SidebarStore {
     return rows;
   }
 
-  /** Visible unpinned tasks in the same order they are rendered in the project tree. */
+  /** Visible tasks in the same order they are rendered in the project tree (pinned ones included). */
   get visibleTaskEntries(): { projectId: string; taskId: string }[] {
     return this.sidebarRows
       .filter((row): row is Extract<SidebarRow, { kind: 'task' }> => row.kind === 'task')
@@ -166,7 +165,7 @@ export class SidebarStore {
   /**
    * Flat list of pinned tasks from available Project contexts, in the saved pin
    * order. Tasks pinned since the order was last saved follow, in project-tree
-   * sort order.
+   * sort order. A pinned task also stays in its project's list.
    */
   get pinnedSidebarEntries(): { projectId: string; taskId: string }[] {
     const pairs: { projectId: string; task: TaskStore }[] = [];
@@ -195,7 +194,7 @@ export class SidebarStore {
   }
 
   /**
-   * Visible unpinned task IDs for a project in sidebar order. Archived tasks are
+   * Visible task IDs for a project in sidebar order, pinned ones included. Archived tasks are
    * and automation tasks are excluded. Independent of expand state so Next/Previous
    * Task navigation works even when the project is collapsed.
    */
@@ -205,7 +204,7 @@ export class SidebarStore {
     const context = asAvailableProject(project);
     if (!context) return [];
     const tasks = Array.from(context.get(taskManagerStoreToken).tasks.values()).filter(
-      (task) => isVisibleRegularTask(task) && !task.data.isPinned
+      isVisibleRegularTask
     );
     const manualOrder = this.taskOrderByProject[projectId];
     const ordered = manualOrder?.length

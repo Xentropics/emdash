@@ -9,11 +9,11 @@ import { SidebarStore, type SidebarRow } from './sidebar-store';
 // project order, saved manual task orders, expansion and sort mode, the sidebar store agrees
 // with a direct model of the rendered tree:
 // - projects missing from the saved order come first (newest first), then the saved order;
-// - an expanded project lists its visible unpinned tasks: with no manual order, newest first by
+// - an expanded project lists its visible tasks, pinned ones included: with no manual order, newest first by
 //   the sort mode's instant with an id tie-break; with a manual order, tasks it does not know
 //   are prepended (sorted) ahead of the manual order;
 // - archived and automation-run tasks never appear in rows, in next/previous entries, in the
-//   per-project list or in the pinned section; pinned tasks appear only in the pinned section;
+//   per-project list or in the pinned section; pinned tasks appear in the pinned section and in their project;
 // - next/previous task entries are exactly the rendered task rows, in order, across projects.
 //
 // Guards:
@@ -22,8 +22,8 @@ import { SidebarStore, type SidebarRow } from './sidebar-store';
 //   (task-scope) and the Monaco key-clash fixes of the same PR are not exercised here.
 // - 8b39d72609 (PR#1962): archived tasks were not filtered out of the navigation list (the
 //   archived clause now lives in `isVisibleRegularTask`, shared by rows and entries).
-// - 397bd23a38 (PR#1962): `visibleTaskIdsForProject` listed pinned tasks. Narrow: that method
-//   has no production caller today (navigation uses `visibleTaskEntries`).
+// - 397bd23a38 (PR#1962) does not apply here: pinned tasks are listed in their project on
+//   purpose (feat/sidebar-pinned-in-project).
 // - 8992deaf6e (PR#1505): manual-order part only: tasks missing from a saved manual order are
 //   placed above it, not after it.
 
@@ -231,7 +231,7 @@ function modelProjectOrder(s: Scenario): ProjectSpec[] {
 }
 
 function modelTaskOrder(s: Scenario, p: ProjectSpec): string[] {
-  const tasks = p.tasks.filter((t) => isVisible(t) && !t.pinned);
+  const tasks = p.tasks.filter((t) => isVisible(t));
   const manual = s.manualOrders[p.id] ?? [];
   if (manual.length === 0) return newestFirst(tasks, s.sortBy).map((t) => t.id);
   const known = manual.filter((id) => tasks.some((t) => t.id === id));

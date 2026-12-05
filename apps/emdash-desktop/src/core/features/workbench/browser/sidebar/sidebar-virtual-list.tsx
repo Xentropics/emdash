@@ -26,7 +26,6 @@ import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { projectViewDef } from '@core/features/projects/contributions/views';
-import { getTaskStore } from '@core/features/tasks/api/browser/task-state/task-selectors';
 import { taskViewDef } from '@core/features/tasks/contributions/views';
 import { type SidebarRow } from '@core/features/workbench/browser/sidebar/sidebar-store';
 import { getSidebarStore } from '@core/features/workbench/contributions/browser/app-stores';
@@ -89,13 +88,6 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
     }
 
     if (!targetProjectId) return;
-
-    if (targetTaskId) {
-      const activeTask = getTaskStore(targetProjectId, targetTaskId);
-      if (activeTask?.data.isPinned) {
-        return;
-      }
-    }
 
     const activeIndex = rowsRef.current.findIndex((row) => {
       if (targetTaskId) {

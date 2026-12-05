@@ -1,6 +1,4 @@
-import { asAvailableProject } from '@core/features/projects/api/browser/stores/project-selectors';
 import { projectManagerStoreToken } from '@core/features/projects/contributions/app-store-tokens';
-import { taskManagerStoreToken } from '@core/features/tasks/contributions/browser/project-store-tokens';
 import { SidebarNavigationController } from '@core/features/workbench/browser/sidebar/sidebar-navigation';
 import { SidebarStore } from '@core/features/workbench/browser/sidebar/sidebar-store';
 import { navigationStoreToken } from '@core/primitives/navigation/browser/app-stores';
@@ -26,14 +24,12 @@ export const workbenchAppStoreContributions: readonly AppScopedStoreContribution
   contributeScopedStore({
     token: sidebarNavigationControllerToken,
     create: (_context, stores) => {
-      const projects = stores.get(projectManagerStoreToken);
+      // A pinned task is also listed in its project, so its project is revealed
+      // like any other's: Next/Previous Task and scrolling then work from there.
       return new SidebarNavigationController(
         stores.get(navigationStoreToken),
         stores.get(sidebarStoreToken),
-        (projectId, taskId) => {
-          const project = asAvailableProject(projects.projects.get(projectId));
-          return project?.get(taskManagerStoreToken).tasks.get(taskId)?.data.isPinned === true;
-        }
+        () => false
       );
     },
     activate: (controller) => controller.activate(),

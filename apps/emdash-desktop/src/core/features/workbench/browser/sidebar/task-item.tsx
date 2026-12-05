@@ -138,6 +138,7 @@ export const SidebarTaskItem = observer(function SidebarTaskItem({
             <PinToggle
               taskName={taskName}
               isPinned={task.data.isPinned}
+              inPinnedList={rowVariant === 'pinned'}
               onToggle={() => void task.setPinned(!task.data.isPinned)}
             />
           )}
@@ -160,18 +161,22 @@ const RenderPrBadge = observer(function RenderPrBadge({ task }: { task: TaskStor
 /**
  * Pins a task to the Pinned list at the top, or unpins it. Shown while the row
  * has hover or focus; it keeps its space, so the row doesn't shift, and stays
- * reachable with Tab.
+ * reachable with Tab. In the project list it stays visible on pinned tasks to
+ * mark them.
  */
 export function PinToggle({
   taskName,
   isPinned,
+  inPinnedList = true,
   onToggle,
 }: {
   taskName: string;
   isPinned: boolean;
+  inPinnedList?: boolean;
   onToggle: () => void;
 }) {
-  const Icon = isPinned ? PinOff : Pin;
+  const Icon = isPinned && inPinnedList ? PinOff : Pin;
+  const marksPin = isPinned && !inPinnedList;
   return (
     <Tooltip.Root>
       <Tooltip.Trigger
@@ -179,7 +184,10 @@ export function PinToggle({
           <SidebarItemMiniButton
             type="button"
             aria-label={`${isPinned ? 'Unpin' : 'Pin'} task ${taskName || 'task'}`}
-            className="focus-visible:ring-ring size-5 opacity-0 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-none"
+            className={cn(
+              'focus-visible:ring-ring size-5 group-focus-within/row:opacity-100 group-hover/row:opacity-100 focus-visible:opacity-100 focus-visible:ring-2 focus-visible:outline-none',
+              !marksPin && 'opacity-0'
+            )}
             onClick={(e) => {
               e.stopPropagation();
               onToggle();

@@ -242,8 +242,12 @@ describe('SidebarStore project ordering', () => {
     expect(store.pinnedSidebarEntries).toEqual([
       { projectId: 'project-1', taskId: 'regular-task' },
     ]);
-    expect(store.visibleTaskIdsForProject('project-1')).toEqual([]);
-    expect(store.sidebarRows).toEqual([{ kind: 'project', projectId: 'project-1' }]);
+    // A pinned task stays in its project's list too; only the automation run is hidden.
+    expect(store.visibleTaskIdsForProject('project-1')).toEqual(['regular-task']);
+    expect(store.sidebarRows).toEqual([
+      { kind: 'project', projectId: 'project-1' },
+      { kind: 'task', projectId: 'project-1', taskId: 'regular-task' },
+    ]);
   });
 
   it('keeps the Pinned list in the saved order, with newly pinned tasks after it', () => {
