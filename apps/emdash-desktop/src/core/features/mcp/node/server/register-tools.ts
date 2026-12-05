@@ -329,7 +329,8 @@ export function buildEmdashMcpServer(dependencies: McpToolDependencies): McpServ
       title: 'List project groups',
       description:
         "Lists the sidebar's project groups in display order, each with its projects, plus " +
-        'the projects that are in no group.',
+        'the projects that are in no group. Groups nest one level: a subgroup has ' +
+        'parentGroupId set and is listed right after its parent and siblings.',
       inputSchema: {},
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
@@ -343,14 +344,19 @@ export function buildEmdashMcpServer(dependencies: McpToolDependencies): McpServ
     {
       title: 'Create project group',
       description:
-        'Creates a project group at the end of the sidebar, optionally moving projects into ' +
-        'it (a project belongs to one group at most). Returns the new group id.',
+        'Creates a project group at the end of the sidebar, or as the last subgroup of ' +
+        'parentGroupId, optionally moving projects into it (a project belongs to one group ' +
+        'at most). Returns the new group id.',
       inputSchema: {
         name: z.string().describe('Group name'),
         projectIds: z
           .array(z.string())
           .optional()
           .describe('Project ids from list_projects to move into the group'),
+        parentGroupId: z
+          .string()
+          .optional()
+          .describe('Top-level group id to create this group in, as a subgroup'),
       },
       annotations: { destructiveHint: false, openWorldHint: false },
     },
@@ -364,11 +370,21 @@ export function buildEmdashMcpServer(dependencies: McpToolDependencies): McpServ
     'update_project_group',
     {
       title: 'Update project group',
-      description: 'Renames a project group, collapses or expands it in the sidebar, or both.',
+      description:
+        'Renames a project group, collapses or expands it in the sidebar, or moves it into ' +
+        'another group (as its last subgroup) or out to the top level.',
       inputSchema: {
         groupId: groupIdInput,
         name: z.string().optional().describe('New group name'),
         collapsed: z.boolean().optional().describe('True to collapse the group in the sidebar'),
+        parentGroupId: z
+          .string()
+          .nullable()
+          .optional()
+          .describe(
+            'Top-level group id to make this a subgroup of, or null to make it a top-level ' +
+              'group. A group with subgroups cannot become a subgroup.'
+          ),
       },
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -383,8 +399,9 @@ export function buildEmdashMcpServer(dependencies: McpToolDependencies): McpServ
     {
       title: 'Delete project group',
       description:
-        'Deletes a project group. Its projects are kept and become ungrouped; nothing else ' +
-        'changes.',
+        "Deletes a project group; its projects are kept. A subgroup's projects move to its " +
+        "parent group; a top-level group's projects become ungrouped and its subgroups " +
+        'become top-level groups.',
       inputSchema: { groupId: groupIdInput },
       annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },

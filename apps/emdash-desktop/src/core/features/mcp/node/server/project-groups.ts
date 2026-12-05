@@ -20,11 +20,67 @@ export const PROJECT_GROUPS_MEMENTO_KEY: MementoModelKey = {
   key: '',
 };
 
-const groupsStateSchema = z.object({
+// Loose objects: fields this build doesn't know are kept on write, so a newer
+// sidebar's data survives a change made here.
+const groupSchema = z.looseObject({
+  id: z.string(),
+  name: z.string(),
+  collapsed: z.boolean(),
+  /** Parent group of a subgroup (one level deep; see feat/sidebar-project-subgroups). */
+  parentId: z.string().optional(),
+});
+
+const groupsStateSchema = z.looseObject({
   version: z.literal('1'),
-  groups: z.array(z.object({ id: z.string(), name: z.string(), collapsed: z.boolean() })),
+  groups: z.array(groupSchema),
   groupByProjectId: z.record(z.string(), z.string()),
 });
+
+type ProjectGroup = z.infer<typeof groupSchema>;
+
+/**
+ * Subgroup id -> parent id, as the sidebar resolves it: only a parent that
+ * exists and is itself top-level counts; any other `parentId` means top-level.
+ */
+function groupParents(groups: readonly ProjectGroup[]): Map<string, string> {
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const isTopLevel = (g: ProjectGroup) =>
+    !g.parentId || g.parentId === g.id || !byId.has(g.parentId);
+  const parents = new Map<string, string>();
+  for (const group of groups) {
+    const parent = group.parentId ? byId.get(group.parentId) : undefined;
+    if (parent && parent.id !== group.id && isTopLevel(parent)) parents.set(group.id, parent.id);
+  }
+  return parents;
+}
+
+/** Groups in display order: each top-level group followed by its subgroups. */
+function treeOrder(groups: readonly ProjectGroup[]): ProjectGroup[] {
+  const parents = groupParents(groups);
+  return groups
+    .filter((g) => !parents.has(g.id))
+    .flatMap((top) => [top, ...groups.filter((g) => parents.get(g.id) === top.id)]);
+}
+
+/** Checks that `parentGroupId` can take `groupId` (if given) as a subgroup. */
+function checkParent(
+  state: ProjectGroupsState,
+  parentGroupId: string,
+  groupId?: string
+): Result<void, string> {
+  const parents = groupParents(state.groups);
+  if (!state.groups.some((g) => g.id === parentGroupId)) {
+    return err(`Project group not found: ${parentGroupId}`);
+  }
+  if (parents.has(parentGroupId)) {
+    return err('Subgroups go one level deep: the parent must be a top-level group');
+  }
+  if (groupId === parentGroupId) return err('A group cannot be its own parent');
+  if (groupId && [...parents.values()].includes(groupId)) {
+    return err('A group with subgroups cannot become a subgroup');
+  }
+  return ok();
+}
 
 export type ProjectGroupsState = z.infer<typeof groupsStateSchema>;
 
@@ -63,6 +119,8 @@ export type ProjectGroupListing = {
     id: string;
     name: string;
     collapsed: boolean;
+    /** The top-level group this is a subgroup of; `null` for a top-level group. */
+    parentGroupId: string | null;
     projects: { id: string; name: string }[];
   }[];
   ungroupedProjects: { id: string; name: string }[];
@@ -77,8 +135,12 @@ export async function listProjectGroups(
   ]);
   const groupIds = new Set(state.groups.map((group) => group.id));
   const all = [...names].map(([id, name]) => ({ id, name }));
-  const groups = state.groups.map((group) => ({
-    ...group,
+  const parents = groupParents(state.groups);
+  const groups = treeOrder(state.groups).map((group) => ({
+    id: group.id,
+    name: group.name,
+    collapsed: group.collapsed,
+    parentGroupId: parents.get(group.id) ?? null,
     projects: all.filter((project) => state.groupByProjectId[project.id] === group.id),
   }));
   // A project whose group no longer exists shows as ungrouped, as in the sidebar.
@@ -111,8 +173,13 @@ function findGroup(state: ProjectGroupsState, groupId: string): Result<void, str
 
 export async function createProjectGroup(
   dependencies: GroupsDependencies,
-  input: { name: string; projectIds?: string[] }
-): Promise<Result<{ groupId: string; name: string; projectIds: string[] }, string>> {
+  input: { name: string; projectIds?: string[]; parentGroupId?: string }
+): Promise<
+  Result<
+    { groupId: string; name: string; parentGroupId: string | null; projectIds: string[] },
+    string
+  >
+> {
   const name = trimmedName(input.name);
   if (!name.success) return name;
   const projectIds = [...new Set(input.projectIds ?? [])];
@@ -120,24 +187,41 @@ export async function createProjectGroup(
   if (!known.success) return known;
 
   const state = await dependencies.projectGroups.read();
+  const parentGroupId = input.parentGroupId ?? null;
+  if (parentGroupId) {
+    const parent = checkParent(state, parentGroupId);
+    if (!parent.success) return parent;
+  }
   const groupId = `group-${randomUUID()}`;
   const groupByProjectId = { ...state.groupByProjectId };
   for (const projectId of projectIds) groupByProjectId[projectId] = groupId;
+  const group: ProjectGroup = parentGroupId
+    ? { id: groupId, name: name.data, collapsed: false, parentId: parentGroupId }
+    : { id: groupId, name: name.data, collapsed: false };
   const written = await dependencies.projectGroups.write({
     ...state,
-    groups: [...state.groups, { id: groupId, name: name.data, collapsed: false }],
+    groups: [...state.groups, group],
     groupByProjectId,
   });
   if (!written.success) return written;
-  return ok({ groupId, name: name.data, projectIds });
+  return ok({ groupId, name: name.data, parentGroupId, projectIds });
 }
 
 export async function updateProjectGroup(
   dependencies: GroupsDependencies,
-  input: { groupId: string; name?: string; collapsed?: boolean }
-): Promise<Result<{ groupId: string; name: string; collapsed: boolean }, string>> {
-  if (input.name === undefined && input.collapsed === undefined) {
-    return err('Pass name, collapsed or both');
+  input: { groupId: string; name?: string; collapsed?: boolean; parentGroupId?: string | null }
+): Promise<
+  Result<
+    { groupId: string; name: string; collapsed: boolean; parentGroupId: string | null },
+    string
+  >
+> {
+  if (
+    input.name === undefined &&
+    input.collapsed === undefined &&
+    input.parentGroupId === undefined
+  ) {
+    return err('Pass name, collapsed, parentGroupId or a combination');
   }
   const name = input.name === undefined ? undefined : trimmedName(input.name);
   if (name && !name.success) return name;
@@ -145,40 +229,87 @@ export async function updateProjectGroup(
   const state = await dependencies.projectGroups.read();
   const found = findGroup(state, input.groupId);
   if (!found.success) return found;
-  const groups = state.groups.map((group) =>
-    group.id === input.groupId
-      ? {
-          ...group,
-          ...(name && { name: name.data }),
-          ...(input.collapsed !== undefined && { collapsed: input.collapsed }),
-        }
-      : group
-  );
+  if (input.parentGroupId) {
+    const parent = checkParent(state, input.parentGroupId, input.groupId);
+    if (!parent.success) return parent;
+  }
+  let groups = state.groups.map((group) => {
+    if (group.id !== input.groupId) return group;
+    const next = {
+      ...group,
+      ...(name && { name: name.data }),
+      ...(input.collapsed !== undefined && { collapsed: input.collapsed }),
+    };
+    if (input.parentGroupId === undefined) return next;
+    const { parentId: _, ...topLevel } = next;
+    return input.parentGroupId === null ? topLevel : { ...topLevel, parentId: input.parentGroupId };
+  });
+  if (input.parentGroupId !== undefined) {
+    // Last among its new siblings, as in the sidebar.
+    const moved = groups.find((group) => group.id === input.groupId)!;
+    groups = [...groups.filter((group) => group.id !== input.groupId), moved];
+  }
   const written = await dependencies.projectGroups.write({ ...state, groups });
   if (!written.success) return written;
   const updated = groups.find((group) => group.id === input.groupId)!;
-  return ok({ groupId: updated.id, name: updated.name, collapsed: updated.collapsed });
+  return ok({
+    groupId: updated.id,
+    name: updated.name,
+    collapsed: updated.collapsed,
+    parentGroupId: groupParents(groups).get(updated.id) ?? null,
+  });
 }
 
 export async function deleteProjectGroup(
   dependencies: GroupsDependencies,
   input: { groupId: string }
-): Promise<Result<{ groupId: string; deleted: true; ungroupedProjectIds: string[] }, string>> {
+): Promise<
+  Result<
+    {
+      groupId: string;
+      deleted: true;
+      /** Projects now in no group (those of a deleted top-level group). */
+      ungroupedProjectIds: string[];
+      /** Projects moved to the parent group (those of a deleted subgroup). */
+      movedToParentProjectIds: string[];
+      /** Subgroups that are now top-level groups. */
+      promotedSubgroupIds: string[];
+    },
+    string
+  >
+> {
   const state = await dependencies.projectGroups.read();
   const found = findGroup(state, input.groupId);
   if (!found.success) return found;
-  const ungroupedProjectIds = Object.entries(state.groupByProjectId)
+  const parents = groupParents(state.groups);
+  const parentId = parents.get(input.groupId);
+  const projectIds = Object.entries(state.groupByProjectId)
     .filter(([, groupId]) => groupId === input.groupId)
     .map(([projectId]) => projectId);
+  const subgroups = state.groups.filter((group) => parents.get(group.id) === input.groupId);
+  const promoted = subgroups.map(({ parentId: _, ...group }) => group);
+  // Subgroups take the deleted group's place, as in the sidebar.
+  const groups = state.groups.flatMap((group) => {
+    if (group.id === input.groupId) return promoted;
+    return subgroups.some((s) => s.id === group.id) ? [] : [group];
+  });
   const written = await dependencies.projectGroups.write({
     ...state,
-    groups: state.groups.filter((group) => group.id !== input.groupId),
+    groups,
     groupByProjectId: Object.fromEntries(
-      Object.entries(state.groupByProjectId).filter(([, groupId]) => groupId !== input.groupId)
+      Object.entries(state.groupByProjectId).flatMap(([projectId, groupId]) =>
+        groupId !== input.groupId ? [[projectId, groupId]] : parentId ? [[projectId, parentId]] : []
+      )
     ),
   });
   if (!written.success) return written;
-  return ok({ groupId: input.groupId, deleted: true, ungroupedProjectIds });
+  return ok({
+    groupId: input.groupId,
+    deleted: true,
+    ungroupedProjectIds: parentId ? [] : projectIds,
+    movedToParentProjectIds: parentId ? projectIds : [],
+    promotedSubgroupIds: subgroups.map((group) => group.id),
+  });
 }
 
 export async function setProjectGroup(

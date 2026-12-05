@@ -43,7 +43,7 @@ describe('project group tools', () => {
     });
 
     expect(await listProjectGroups(deps)).toEqual({
-      groups: [{ ...WORK, projects: [{ id: 'p1', name: 'emdash' }] }],
+      groups: [{ ...WORK, parentGroupId: null, projects: [{ id: 'p1', name: 'emdash' }] }],
       ungroupedProjects: [
         { id: 'p2', name: 'omeka-theme' },
         { id: 'p3', name: 'erfgoedzoeker' },
@@ -83,7 +83,9 @@ describe('project group tools', () => {
       collapsed: true,
     });
 
-    expect(result).toEqual(ok({ groupId: 'group-work', name: 'Day job', collapsed: true }));
+    expect(result).toEqual(
+      ok({ groupId: 'group-work', name: 'Day job', collapsed: true, parentGroupId: null })
+    );
     expect(current().groups).toEqual([{ id: 'group-work', name: 'Day job', collapsed: true }]);
   });
 
@@ -96,7 +98,13 @@ describe('project group tools', () => {
     const result = await deleteProjectGroup(deps, { groupId: 'group-work' });
 
     expect(result).toEqual(
-      ok({ groupId: 'group-work', deleted: true, ungroupedProjectIds: ['p1', 'p2'] })
+      ok({
+        groupId: 'group-work',
+        deleted: true,
+        ungroupedProjectIds: ['p1', 'p2'],
+        movedToParentProjectIds: [],
+        promotedSubgroupIds: [],
+      })
     );
     expect(current()).toEqual({ version: '1', groups: [], groupByProjectId: {} });
   });
@@ -144,5 +152,97 @@ describe('memento-backed groups store', () => {
       key: PROJECT_GROUPS_MEMENTO_KEY,
       input: { version: '1', data: JSON.stringify(state), updatedAt: expect.any(Number) },
     });
+  });
+});
+
+describe('project subgroups', () => {
+  const CLIENT = { id: 'group-client', name: 'Client', collapsed: false };
+  const WEB = { id: 'group-web', name: 'Web', collapsed: false, parentId: 'group-client' };
+
+  it('lists subgroups after their parent with parentGroupId', async () => {
+    const { deps } = setup({
+      groups: [WEB, WORK, CLIENT],
+      groupByProjectId: { p1: 'group-web', p2: 'group-client' },
+    });
+    const { groups } = await listProjectGroups(deps);
+    expect(groups.map((g) => [g.id, g.parentGroupId])).toEqual([
+      ['group-work', null],
+      ['group-client', null],
+      ['group-web', 'group-client'],
+    ]);
+  });
+
+  it('creates a subgroup of a top-level group only', async () => {
+    const { deps, current, write } = setup({ groups: [CLIENT, WEB] });
+
+    const created = await createProjectGroup(deps, { name: 'App', parentGroupId: 'group-client' });
+    expect(created).toMatchObject({ success: true, data: { parentGroupId: 'group-client' } });
+    expect(current().groups.at(-1)).toMatchObject({ name: 'App', parentId: 'group-client' });
+
+    write.mockClear();
+    expect(
+      await createProjectGroup(deps, { name: 'Deep', parentGroupId: 'group-web' })
+    ).toMatchObject({ success: false });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it('moves a group into another group and back to the top level', async () => {
+    const { deps, current } = setup({ groups: [CLIENT, WEB, WORK] });
+
+    expect(
+      await updateProjectGroup(deps, { groupId: 'group-work', parentGroupId: 'group-client' })
+    ).toMatchObject({ success: true, data: { parentGroupId: 'group-client' } });
+    expect(current().groups.find((g) => g.id === 'group-work')?.parentId).toBe('group-client');
+
+    expect(
+      await updateProjectGroup(deps, { groupId: 'group-web', parentGroupId: null })
+    ).toMatchObject({ success: true, data: { parentGroupId: null } });
+    expect(current().groups.find((g) => g.id === 'group-web')).not.toHaveProperty('parentId');
+  });
+
+  it('refuses to nest a group that has subgroups', async () => {
+    const { deps, write } = setup({ groups: [CLIENT, WEB, WORK] });
+    expect(
+      await updateProjectGroup(deps, { groupId: 'group-client', parentGroupId: 'group-work' })
+    ).toEqual({ success: false, error: 'A group with subgroups cannot become a subgroup' });
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("moves a deleted subgroup's projects to its parent", async () => {
+    const { deps, current } = setup({
+      groups: [CLIENT, WEB],
+      groupByProjectId: { p1: 'group-web' },
+    });
+    const result = await deleteProjectGroup(deps, { groupId: 'group-web' });
+    expect(result).toMatchObject({ success: true, data: { movedToParentProjectIds: ['p1'] } });
+    expect(current().groupByProjectId).toEqual({ p1: 'group-client' });
+  });
+
+  it("makes a deleted group's subgroups top-level groups in its place", async () => {
+    const { deps, current } = setup({
+      groups: [WORK, CLIENT, WEB],
+      groupByProjectId: { p1: 'group-web', p2: 'group-client' },
+    });
+    const result = await deleteProjectGroup(deps, { groupId: 'group-client' });
+    expect(result).toMatchObject({
+      success: true,
+      data: { ungroupedProjectIds: ['p2'], promotedSubgroupIds: ['group-web'] },
+    });
+    expect(current().groups).toEqual([WORK, { id: 'group-web', name: 'Web', collapsed: false }]);
+    expect(current().groupByProjectId).toEqual({ p1: 'group-web' });
+  });
+
+  it('keeps fields it does not know when writing', async () => {
+    const state = parseProjectGroupsRow({
+      version: '1',
+      data: JSON.stringify({
+        version: '1',
+        groups: [{ ...CLIENT, color: 'blue' }],
+        groupByProjectId: {},
+        extra: 1,
+      }),
+    });
+    expect(state.groups[0]).toMatchObject({ color: 'blue' });
+    expect(state).toMatchObject({ extra: 1 });
   });
 });
