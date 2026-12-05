@@ -16,12 +16,13 @@ export function SidebarScrollFade({ scrollRef }: { scrollRef: RefObject<HTMLElem
     update();
     el.addEventListener('scroll', update, { passive: true });
     // The content can grow or shrink without a scroll (rows added, folded, resized).
-    const observer = new ResizeObserver(update);
-    observer.observe(el);
-    for (const child of el.children) observer.observe(child);
+    // (Not every environment has ResizeObserver, e.g. node tests.)
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(update);
+    observer?.observe(el);
+    for (const child of el.children) observer?.observe(child);
     return () => {
       el.removeEventListener('scroll', update);
-      observer.disconnect();
+      observer?.disconnect();
     };
   }, [scrollRef]);
 
