@@ -8,7 +8,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getMcpClient } from '@core/features/mcp/api/browser/client';
 import { seedSliceWire } from '@core/primitives/wire/browser/testing';
-import { mcpContract, mcpDomain } from '../api';
+import { mcpContract, mcpDomain, type AutoApproveRequest } from '../api';
 import {
   resetInstalledMcpServersLiveModelForTests,
   useInstalledMcpServersLiveModel,
@@ -47,6 +47,10 @@ describe('mcp slice through the wire seam', () => {
       removeServer: async () => ok(undefined),
       removeForAgent: async () => ok(undefined),
       listForAgent: async () => ok({ servers: [fakeServer('for-agent')] }),
+      autoApproveRequests: expose(nestedMcpContract.autoApproveRequests, {
+        pending: cell<AutoApproveRequest[]>([]),
+      }),
+      resolveAutoApproveRequest: async () => undefined,
     });
     container = document.createElement('div');
     document.body.append(container);
