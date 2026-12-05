@@ -6,9 +6,13 @@
 # Backport of upstream PR #3514 (out-of-memory files worker); skipped once a release has it.
 fix/untracked-file-reads|packages/core/src/runtimes/git/node/checkout/ops/untracked-stats.ts||v1.2.13
 feat/sidebar-project-groups|apps/emdash-desktop/src/core/features/workbench/browser/sidebar/group-drop-target.ts|
+# Local only: one level of subgroups.
+feat/sidebar-project-subgroups|apps/emdash-desktop/src/core/features/workbench/browser/sidebar/group-drop-target.ts|subgroupPlacementAfterMove|origin/feat/sidebar-project-groups
 feat/folder-dialog-new-folder|apps/emdash-desktop/src/main/core/app/service.ts|'createDirectory'
 feat/sidebar-pin-copies|apps/emdash-desktop/src/core/features/workbench/contributions/mementos.ts|workbench.sidebar-pins
-feat/sidebar-pinned-list-tools|apps/emdash-desktop/src/core/features/workbench/contributions/mementos.ts|maxHeightRatio|origin/feat/sidebar-pin-copies
+# Local only: a pinned task stays in its project's list too (PR #3445 keeps it in Pinned only).
+feat/sidebar-pinned-in-project|apps/emdash-desktop/src/core/features/workbench/browser/sidebar/sidebar-store.ts|pinned ones included|origin/feat/sidebar-pin-copies
+feat/sidebar-pinned-list-tools|apps/emdash-desktop/src/core/features/workbench/contributions/mementos.ts|maxHeightRatio|origin/feat/sidebar-pinned-in-project
 feat/mcp-server|apps/emdash-desktop/src/core/features/mcp/node/server/register-tools.ts|send_task_message
 feat/mistral-mcp|packages/core/src/services/agent-plugins/api/plugins/helpers/mcp.ts|vibeMcpAdapter
 feat/mcp-projects-groups|apps/emdash-desktop/src/core/features/mcp/node/server/project-groups.ts|createMementoProjectGroupsStore|origin/feat/mcp-server
