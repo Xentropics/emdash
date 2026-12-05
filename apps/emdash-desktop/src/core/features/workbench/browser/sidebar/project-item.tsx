@@ -144,6 +144,9 @@ export const SidebarProjectItem = observer(function SidebarProjectItem({
           isActive={isProjectActive}
           onMouseDown={(e) => e.preventDefault()}
           onClick={navigateToProject}
+          // A double click also expands or collapses the tasks; the first
+          // click has already opened the project.
+          onDoubleClick={() => getSidebarStore().toggleProjectExpanded(projectId)}
         >
           <div className="flex min-w-0 flex-1 items-center gap-1">
             {project.state === 'unregistered' ? (
@@ -155,8 +158,9 @@ export const SidebarProjectItem = observer(function SidebarProjectItem({
                 className="relative"
                 onClick={(e) => {
                   e.stopPropagation();
-                  getSidebarStore().toggleProjectExpanded(projectId);
+                  if (e.detail <= 1) getSidebarStore().toggleProjectExpanded(projectId);
                 }}
+                onDoubleClick={(e) => e.stopPropagation()}
               >
                 <ProjectIcon className="absolute h-4 w-4 opacity-100 transition-opacity duration-150 group-hover/row:opacity-0" />
                 <ChevronRight

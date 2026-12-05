@@ -40,7 +40,10 @@ export const SidebarProjectGroupItem = observer(function SidebarProjectGroupItem
 
   const isCollapsed = sidebar.isGroupCollapsed(groupId);
   const projectCount = sidebar.groupProjectCount(groupId);
-  const toggle = () => sidebar.toggleGroupCollapsed(groupId);
+  // A double click toggles once: its second click is ignored.
+  const toggle = (e: React.MouseEvent) => {
+    if (e.detail <= 1) sidebar.toggleGroupCollapsed(groupId);
+  };
 
   return (
     <ContextMenu.Root>
@@ -57,7 +60,7 @@ export const SidebarProjectGroupItem = observer(function SidebarProjectGroupItem
             className="relative"
             onClick={(e) => {
               e.stopPropagation();
-              toggle();
+              toggle(e);
             }}
           >
             {/* Like a project row: the group icon turns into the chevron on hover. */}
