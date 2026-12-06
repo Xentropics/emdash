@@ -133,6 +133,15 @@ class FakeSidebarStore {
   isGroupCollapsed(): boolean {
     return false;
   }
+  isProjectInCollapsedGroup(): boolean {
+    return false;
+  }
+  parentGroupId(): string | undefined {
+    return undefined;
+  }
+  groupDepth(): 0 {
+    return 0;
+  }
   beginDragFold() {
     this.isDragFolded = true;
   }

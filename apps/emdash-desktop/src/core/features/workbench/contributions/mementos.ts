@@ -34,6 +34,12 @@ const sidebarProjectGroupSchema = z.object({
   id: z.string(),
   name: z.string(),
   collapsed: z.boolean(),
+  /**
+   * The group this one is a subgroup of (one level only: the parent is itself
+   * not a subgroup). Older builds without subgroups drop it and show the group
+   * at the top level.
+   */
+  parentId: z.string().optional(),
 });
 
 export type SidebarProjectGroup = z.infer<typeof sidebarProjectGroupSchema>;

@@ -2,6 +2,7 @@ import { ContextMenu, MicroLabel } from '@emdash/ui/react/primitives';
 import {
   ArrowDown,
   ArrowUp,
+  Check,
   ChevronRight,
   FolderPlus,
   Folders,
@@ -22,15 +23,23 @@ export const SidebarProjectGroupItem = observer(function SidebarProjectGroupItem
 }) {
   const openGroupNameModal = useOpenModal('projectGroupNameModal');
   const sidebar = getSidebarStore();
-  const groups = sidebar.projectGroups;
-  const index = groups.findIndex((g) => g.id === groupId);
-  const group = groups[index];
+  const group = sidebar.projectGroups.find((g) => g.id === groupId);
   if (!group) return null;
 
+  const parentId = sidebar.parentGroupId(groupId);
+  const siblings = sidebar.siblingGroupIds(parentId ?? null);
+  const index = siblings.indexOf(groupId);
+  // A group can become a subgroup only while it has no subgroups of its own.
+  const canNest = sidebar.subgroupIds(groupId).length === 0;
+  const parentChoices = canNest
+    ? sidebar.siblingGroupIds(null).flatMap((id) => {
+        const choice = id !== groupId && sidebar.projectGroups.find((g) => g.id === id);
+        return choice ? [choice] : [];
+      })
+    : [];
+
   const isCollapsed = sidebar.isGroupCollapsed(groupId);
-  const projectCount =
-    sidebar.projectSections.find((section) => section.group?.id === groupId)?.projectIds.length ??
-    0;
+  const projectCount = sidebar.groupProjectCount(groupId);
   const toggle = () => sidebar.toggleGroupCollapsed(groupId);
 
   return (
@@ -77,27 +86,78 @@ export const SidebarProjectGroupItem = observer(function SidebarProjectGroupItem
           <Pencil className="size-4" />
           Rename Group
         </ContextMenu.Item>
-        <ContextMenu.Item disabled={index === 0} onClick={() => sidebar.moveGroup(groupId, -1)}>
+        <ContextMenu.Item disabled={index <= 0} onClick={() => sidebar.moveGroup(groupId, -1)}>
           <ArrowUp className="size-4" />
           Move Up
         </ContextMenu.Item>
         <ContextMenu.Item
-          disabled={index === groups.length - 1}
+          disabled={index === siblings.length - 1}
           onClick={() => sidebar.moveGroup(groupId, 1)}
         >
           <ArrowDown className="size-4" />
           Move Down
         </ContextMenu.Item>
         <ContextMenu.Item
-          onClick={() => void openGroupNameModal({ mode: 'create', after: groupId })}
+          onClick={() =>
+            // Next to this group: in a subgroup's menu, a sibling subgroup.
+            void openGroupNameModal({ mode: 'create', parentId, after: groupId })
+          }
         >
           <FolderPlus className="size-4" />
           New Group
         </ContextMenu.Item>
+        {!parentId && (
+          <ContextMenu.Item
+            onClick={() =>
+              void openGroupNameModal({ mode: 'create', parentId: groupId, after: null })
+            }
+          >
+            <FolderPlus className="size-4" />
+            New Subgroup
+          </ContextMenu.Item>
+        )}
+        {(parentChoices.length > 0 || parentId) && (
+          <>
+            <ContextMenu.Separator />
+            <ContextMenu.Group>
+              <ContextMenu.Label>Move into group</ContextMenu.Label>
+              {parentChoices.map((choice) => (
+                <ContextMenu.Item
+                  key={choice.id}
+                  disabled={choice.id === parentId}
+                  onClick={() =>
+                    sidebar.placeGroup(groupId, choice.id, sidebar.subgroupIds(choice.id).length)
+                  }
+                >
+                  {choice.id === parentId ? (
+                    <Check className="size-4" />
+                  ) : (
+                    <span className="size-4" />
+                  )}
+                  <span className="truncate">{choice.name}</span>
+                </ContextMenu.Item>
+              ))}
+              {parentId && (
+                <ContextMenu.Item
+                  onClick={() =>
+                    sidebar.placeGroup(
+                      groupId,
+                      null,
+                      sidebar.siblingGroupIds(null).indexOf(parentId) + 1
+                    )
+                  }
+                >
+                  <span className="size-4" />
+                  No parent group
+                </ContextMenu.Item>
+              )}
+            </ContextMenu.Group>
+          </>
+        )}
         <ContextMenu.Separator />
         <ContextMenu.Item variant="destructive" onClick={() => sidebar.deleteGroup(groupId)}>
           <Trash2 className="size-4" />
-          Delete Group (keep projects)
+          {parentId ? 'Delete Subgroup (keep projects)' : 'Delete Group (keep projects)'}
         </ContextMenu.Item>
       </ContextMenu.Content>
     </ContextMenu.Root>

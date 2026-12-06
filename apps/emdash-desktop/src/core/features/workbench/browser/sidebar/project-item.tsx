@@ -244,7 +244,7 @@ export const SidebarProjectItem = observer(function SidebarProjectItem({
         <ContextMenu.Separator />
         <ContextMenu.Group>
           <ContextMenu.Label>Move to group</ContextMenu.Label>
-          {sidebar.projectGroups.map((group) => (
+          {sidebar.groupTree.map((group) => (
             <ContextMenu.Item
               key={group.id}
               disabled={group.id === currentGroupId}
@@ -255,7 +255,10 @@ export const SidebarProjectItem = observer(function SidebarProjectItem({
               ) : (
                 <span className="size-4" />
               )}
-              <span className="truncate">{group.name}</span>
+              {/* Subgroups are indented under their group. */}
+              <span className={cn('truncate', sidebar.groupDepth(group.id) === 1 && 'pl-3')}>
+                {group.name}
+              </span>
             </ContextMenu.Item>
           ))}
           {currentGroupId && (

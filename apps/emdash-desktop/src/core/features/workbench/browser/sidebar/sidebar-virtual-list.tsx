@@ -35,7 +35,12 @@ import {
   useWorkspaceSlots,
 } from '@core/primitives/navigation/browser/navigation-hooks';
 import { cn } from '@core/primitives/styling/browser/cn';
-import { groupDrop, projectDropIndex, projectPlacementAfterMove } from './group-drop-target';
+import {
+  groupDrop,
+  type GroupTree,
+  projectDropIndex,
+  projectPlacementAfterMove,
+} from './group-drop-target';
 import { SidebarProjectGroupItem } from './project-group-item';
 import { SidebarProjectItem } from './project-item';
 import { SidebarTaskItem } from './task-item';
@@ -89,8 +94,9 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
       : currentView === 'project'
         ? projectParams.projectId
         : undefined;
-  const activeGroupId = activeProjectId ? sidebar.groupIdForProject(activeProjectId) : undefined;
-  const activeGroupCollapsed = activeGroupId ? sidebar.isGroupCollapsed(activeGroupId) : null;
+  const activeGroupCollapsed = activeProjectId
+    ? sidebar.isProjectInCollapsedGroup(activeProjectId)
+    : null;
   // Folding for a drag is temporary: hold the values from before it so the
   // effect below does not scroll to the active row when a drag starts or ends.
   const navStateRef = useRef({
@@ -113,7 +119,8 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
         kind === 'project'
           ? projectDropIndex(rows, args.activeIndex, args.overIndex)
           : kind === 'group'
-            ? (groupDrop(rows, args.activeIndex, args.overIndex)?.slot ?? args.activeIndex)
+            ? (groupDrop(rows, args.activeIndex, args.overIndex, sidebarGroupTree())?.slot ??
+              args.activeIndex)
             : args.overIndex;
       return verticalListSortingStrategy({ ...args, overIndex });
     },
@@ -311,17 +318,19 @@ function renderRow(row: SidebarRow, top: number, height: number) {
     height: `${height}px`,
     paddingLeft: rowIndent(row),
   };
-  const guide =
-    row.kind !== 'group' && getSidebarStore().groupIdForProject(row.projectId) ? (
-      <span
-        aria-hidden
-        className="pointer-events-none absolute inset-y-0 w-px bg-border"
-        style={{ left: GROUP_GUIDE_X_PX }}
-      />
-    ) : null;
+  // One guide line per group level the row sits in.
+  const guide = Array.from({ length: guideCount(row) }, (_, level) => (
+    <span
+      key={level}
+      aria-hidden
+      className="pointer-events-none absolute inset-y-0 w-px bg-border"
+      style={{ left: GROUP_GUIDE_X_PX + level * PROJECT_INDENT_PX }}
+    />
+  ));
   if (row.kind === 'group') {
     return (
       <SortableRow key={dndId} dndId={dndId} style={style}>
+        {guide}
         <SidebarProjectGroupItem groupId={row.groupId} />
       </SortableRow>
     );
@@ -342,10 +351,17 @@ function renderRow(row: SidebarRow, top: number, height: number) {
   );
 }
 
+/** How many groups a row sits in: 0, 1, or 2 inside a subgroup. A header is not inside itself. */
+function guideCount(row: SidebarRow): number {
+  const sidebar = getSidebarStore();
+  if (row.kind === 'group') return sidebar.groupDepth(row.groupId);
+  const groupId = sidebar.groupIdForProject(row.projectId);
+  return groupId ? sidebar.groupDepth(groupId) + 1 : 0;
+}
+
 /** Left indent of a row; see `PROJECT_INDENT_PX`. */
 function rowIndent(row: SidebarRow): number {
-  if (row.kind === 'group') return 0;
-  const base = getSidebarStore().groupIdForProject(row.projectId) ? PROJECT_INDENT_PX : 0;
+  const base = guideCount(row) * PROJECT_INDENT_PX;
   return row.kind === 'task' ? base + TASK_INDENT_PX : base;
 }
 
@@ -433,13 +449,10 @@ function applyDrop(
   if (from === -1 || to === -1 || from === to) return undefined;
 
   if (dragged.kind === 'group') {
-    const drop = groupDrop(rows, from, to);
-    const oldPos = sidebar.projectGroups.findIndex((g) => g.id === dragged.groupId);
-    if (drop && oldPos !== -1) {
-      // `moveGroupTo` counts positions before the group is removed.
-      sidebar.moveGroupTo(dragged.groupId, drop.index >= oldPos ? drop.index + 1 : drop.index);
-    }
-    return undefined;
+    const placement = groupDrop(rows, from, to, sidebarGroupTree());
+    if (!placement) return undefined;
+    sidebar.placeGroup(dragged.groupId, placement.parentId, placement.index);
+    return placement.parentId;
   }
 
   if (dragged.kind === 'project') {
@@ -463,6 +476,15 @@ function applyDrop(
     sidebar.setTaskOrder(dragged.projectId, arrayMove(taskIds, oldIdx, newIdx));
   }
   return undefined;
+}
+
+/** The sidebar's group nesting, for the group drop helpers. */
+function sidebarGroupTree(): GroupTree {
+  const sidebar = getSidebarStore();
+  return {
+    parentOf: (id) => sidebar.parentGroupId(id),
+    siblings: (parentId) => sidebar.siblingGroupIds(parentId),
+  };
 }
 
 function DragOverlayContent({ dndId }: { dndId: string }) {

@@ -7,8 +7,11 @@ import { ConfirmButton } from '@core/primitives/keybindings/browser/confirm-butt
 import { defineModal } from '@core/primitives/modals/react';
 
 type ProjectGroupNameModalArgs =
-  /** Create a group, optionally moving `projectId` into it; placed as `createGroup`'s `after`. */
-  | { mode: 'create'; projectId?: string; after?: string | null }
+  /**
+   * Create a group, optionally moving `projectId` into it; with `parentId`, as
+   * its subgroup. Placed as `createGroup`'s `after`.
+   */
+  | { mode: 'create'; projectId?: string; parentId?: string; after?: string | null }
   | { mode: 'rename'; groupId: string; currentName: string };
 
 export const ProjectGroupNameModal = observer(function ProjectGroupNameModal(
@@ -25,7 +28,11 @@ export const ProjectGroupNameModal = observer(function ProjectGroupNameModal(
     if (!isValid) return;
     const sidebar = getSidebarStore();
     if (args.mode === 'create') {
-      sidebar.createGroup(trimmedName, { projectId: args.projectId, after: args.after });
+      sidebar.createGroup(trimmedName, {
+        projectId: args.projectId,
+        parentId: args.parentId,
+        after: args.after,
+      });
     } else {
       sidebar.renameGroup(args.groupId, trimmedName);
     }
@@ -35,7 +42,13 @@ export const ProjectGroupNameModal = observer(function ProjectGroupNameModal(
   return (
     <>
       <Dialog.Header showCloseButton={false}>
-        <Dialog.Title>{args.mode === 'create' ? 'New project group' : 'Rename group'}</Dialog.Title>
+        <Dialog.Title>
+          {args.mode === 'rename'
+            ? 'Rename group'
+            : args.parentId
+              ? 'New subgroup'
+              : 'New project group'}
+        </Dialog.Title>
       </Dialog.Header>
       <Dialog.Body className="pt-0">
         <Field.Group>

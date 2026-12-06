@@ -1,8 +1,18 @@
 import { arrayMove } from '@dnd-kit/sortable';
 import type { SidebarRow } from './sidebar-store';
 
+/** How the groups nest, as far as a group drop needs to know. */
+export interface GroupTree {
+  /** The group's parent, `undefined` for a top-level group. */
+  parentOf(groupId: string): string | undefined;
+  /** Ids of the groups under `parentId` (`null` = top level), in order. */
+  siblings(parentId: string | null): string[];
+}
+
 export type GroupDrop = {
-  /** Position among the other groups, not counting the moved group. */
+  /** Parent of the group after the drop; `null` for a top-level group. */
+  parentId: string | null;
+  /** Position among the groups under `parentId`, not counting the moved group. */
   index: number;
   /** Row the dragged header slides to, so the list shows where it will land. */
   slot: number;
@@ -10,29 +20,64 @@ export type GroupDrop = {
 
 /**
  * Where a group dropped on row `to` lands. A group only sits between whole
- * groups: dropped on a header it takes that header's place, dropped on a
- * project it goes right after that project's group (first when the project is
- * ungrouped). `slot` is the row it lands on, which the sliding rows show.
- * `null` when nothing changes.
+ * groups, so it lands at the level of the row it is dropped on:
+ * - on a header it takes that header's place, as a sibling of that group;
+ * - on a project it goes into that project's group, right after the subgroup
+ *   the project is in, or first among the subgroups for a top-level group's
+ *   own projects; on an ungrouped project it becomes the first group.
+ * A group with subgroups stays top-level: dropped inside another group it goes
+ * right after that group. `slot` is the row it lands on, which the sliding rows
+ * show. `null` when nothing changes.
  */
-export function groupDrop(rows: readonly SidebarRow[], from: number, to: number): GroupDrop | null {
+export function groupDrop(
+  rows: readonly SidebarRow[],
+  from: number,
+  to: number,
+  tree: GroupTree
+): GroupDrop | null {
   const dragged = rows[from];
   const over = rows[to];
   if (dragged?.kind !== 'group' || !over || over.kind === 'task' || from === to) return null;
-  const others = rows.filter((_, i) => i !== from);
-  const headers = others.flatMap((row) => (row.kind === 'group' ? [row.groupId] : []));
-  let index = 0;
-  if (over.kind === 'group') {
-    index = headers.indexOf(over.groupId) + (from < to ? 1 : 0);
+  const groupId = dragged.groupId;
+  const canNest = tree.siblings(groupId).length === 0;
+  const siblings = (parentId: string | null) =>
+    tree.siblings(parentId).filter((id) => id !== groupId);
+  const after = (id: string, parentId: string | null) => siblings(parentId).indexOf(id) + 1;
+
+  let place: { parentId: string | null; index: number };
+  const header = over.kind === 'group' ? over.groupId : sectionHeader(rows, to, from);
+  const top = header && (tree.parentOf(header) ?? header);
+  if (!header || !top) {
+    place = { parentId: null, index: 0 };
+  } else if (over.kind === 'group') {
+    const parentId = tree.parentOf(header) ?? null;
+    const before = siblings(parentId).indexOf(header) + (from < to ? 1 : 0);
+    place =
+      parentId && !canNest
+        ? { parentId: null, index: after(parentId, null) }
+        : { parentId, index: before };
+  } else if (!canNest) {
+    place = { parentId: null, index: after(top, null) };
   } else {
-    const header = sectionHeader(rows, to, from);
-    index = header ? headers.indexOf(header) + 1 : 0;
+    place = { parentId: top, index: header === top ? 0 : after(header, top) };
   }
-  const current = rows.slice(0, from).filter((row) => row.kind === 'group').length;
-  if (index === current) return null;
-  const next = headers[index];
-  const slot = others.findIndex((row) => row.kind === 'group' && row.groupId === next);
-  return { index, slot: slot === -1 ? others.length : slot };
+
+  const currentParent = tree.parentOf(groupId) ?? null;
+  if (
+    place.parentId === currentParent &&
+    tree.siblings(currentParent).indexOf(groupId) === place.index
+  ) {
+    return null;
+  }
+  return {
+    ...place,
+    slot: groupSlot(
+      rows.filter((_, i) => i !== from),
+      place,
+      tree,
+      groupId
+    ),
+  };
 }
 
 /** Id of the group header above row `at`, skipping row `skip`; `undefined` when ungrouped. */
@@ -42,6 +87,28 @@ function sectionHeader(rows: readonly SidebarRow[], at: number, skip: number): s
     if (i !== skip && row?.kind === 'group') return row.groupId;
   }
   return undefined;
+}
+
+/**
+ * Row the group's header lands on in `others` (the rows without it): before
+ * the sibling it goes in front of, or else at the end of its parent group.
+ */
+function groupSlot(
+  others: readonly SidebarRow[],
+  place: { parentId: string | null; index: number },
+  tree: GroupTree,
+  groupId: string
+): number {
+  const headerRow = (id: string | undefined) =>
+    others.findIndex((row) => row.kind === 'group' && row.groupId === id);
+  const next = headerRow(tree.siblings(place.parentId).filter((id) => id !== groupId)[place.index]);
+  if (next !== -1) return next;
+  if (place.parentId === null) return others.length;
+  const parentRow = headerRow(place.parentId);
+  const end = others.findIndex(
+    (row, i) => i > parentRow && row.kind === 'group' && !tree.parentOf(row.groupId)
+  );
+  return end === -1 ? others.length : end;
 }
 
 export type ProjectPlacement = {

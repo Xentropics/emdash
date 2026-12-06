@@ -7,7 +7,7 @@ import {
   type WorkbenchSidebarState,
 } from '@core/features/workbench/contributions/mementos';
 import type { MementoHandle } from '@core/primitives/mementos/browser';
-import { SidebarStore } from './sidebar-store';
+import { resolveGroupParents, SidebarStore } from './sidebar-store';
 
 type SidebarProjectManager = ConstructorParameters<typeof SidebarStore>[0];
 
@@ -524,3 +524,183 @@ function groupsMementoHandle(
     dispose: async () => {},
   };
 }
+
+describe('SidebarStore project subgroups', () => {
+  function fourProjects() {
+    // Default order is newest first: d, c, b, a.
+    return new SidebarStore(
+      projectManager([
+        { id: 'a', createdAt: '2026-01-01T00:00:00.000Z' },
+        { id: 'b', createdAt: '2026-01-02T00:00:00.000Z' },
+        { id: 'c', createdAt: '2026-01-03T00:00:00.000Z' },
+        { id: 'd', createdAt: '2026-01-04T00:00:00.000Z' },
+      ])
+    );
+  }
+
+  it("lists a group's own projects first, then each subgroup with its projects", () => {
+    const store = fourProjects();
+    const client = store.createGroup('Client', { projectId: 'd' });
+    const web = store.createGroup('Web', { projectId: 'c', parentId: client });
+    const other = store.createGroup('Other', { projectId: 'b' });
+    const app = store.createGroup('App', { projectId: 'a', parentId: client });
+
+    expect(store.sidebarRows).toEqual([
+      { kind: 'group', groupId: client },
+      { kind: 'project', projectId: 'd' },
+      { kind: 'group', groupId: web },
+      { kind: 'project', projectId: 'c' },
+      { kind: 'group', groupId: app },
+      { kind: 'project', projectId: 'a' },
+      { kind: 'group', groupId: other },
+      { kind: 'project', projectId: 'b' },
+    ]);
+    expect(store.groupDepth(web)).toBe(1);
+    expect(store.groupDepth(client)).toBe(0);
+    expect(store.subgroupIds(client)).toEqual([web, app]);
+    expect(store.groupProjectCount(client)).toBe(3);
+  });
+
+  it('nests one level only', () => {
+    const store = fourProjects();
+    const client = store.createGroup('Client');
+    const web = store.createGroup('Web', { parentId: client });
+    // A subgroup cannot get subgroups: the new group lands at the top level.
+    const deep = store.createGroup('Deep', { parentId: web });
+    expect(store.parentGroupId(deep)).toBeUndefined();
+    // A group with subgroups cannot become a subgroup.
+    store.placeGroup(client, deep, 0);
+    expect(store.parentGroupId(client)).toBeUndefined();
+    expect(store.parentGroupId(web)).toBe(client);
+  });
+
+  it('hides subgroups with their parent and keeps their own collapse state', () => {
+    const store = fourProjects();
+    const client = store.createGroup('Client', { projectId: 'd' });
+    const web = store.createGroup('Web', { projectId: 'c', parentId: client });
+    store.toggleGroupCollapsed(web);
+    expect(store.sidebarRows.filter((r) => r.kind !== 'project' || r.projectId !== 'b')).toEqual([
+      { kind: 'project', projectId: 'a' },
+      { kind: 'group', groupId: client },
+      { kind: 'project', projectId: 'd' },
+      { kind: 'group', groupId: web },
+    ]);
+
+    store.toggleGroupCollapsed(client);
+    expect(store.sidebarRows.some((r) => r.kind === 'group' && r.groupId === web)).toBe(false);
+    expect(store.isProjectInCollapsedGroup('c')).toBe(true);
+  });
+
+  it('reveals a project in a collapsed subgroup of a collapsed group', () => {
+    const store = fourProjects();
+    const client = store.createGroup('Client');
+    const web = store.createGroup('Web', { projectId: 'c', parentId: client });
+    store.toggleGroupCollapsed(web);
+    store.toggleGroupCollapsed(client);
+
+    store.revealProject('c');
+    expect(store.sidebarRows).toContainEqual({ kind: 'project', projectId: 'c' });
+    expect(store.projectGroups.every((g) => g.collapsed)).toBe(true);
+  });
+
+  it('deletes a subgroup into its parent and a group into its subgroups', () => {
+    const store = fourProjects();
+    const client = store.createGroup('Client', { projectId: 'd' });
+    const web = store.createGroup('Web', { projectId: 'c', parentId: client });
+    const app = store.createGroup('App', { projectId: 'b', parentId: client });
+
+    store.deleteGroup(web);
+    expect(store.groupIdForProject('c')).toBe(client);
+
+    store.deleteGroup(client);
+    expect(store.parentGroupId(app)).toBeUndefined();
+    expect(store.groupIdForProject('d')).toBeUndefined();
+    expect(store.groupIdForProject('b')).toBe(app);
+  });
+
+  it('moves subgroups among their siblings and top-level groups with their subgroups', () => {
+    const store = fourProjects();
+    const one = store.createGroup('One');
+    const two = store.createGroup('Two');
+    const x = store.createGroup('X', { parentId: one });
+    const y = store.createGroup('Y', { parentId: one });
+
+    store.moveGroup(y, -1);
+    expect(store.subgroupIds(one)).toEqual([y, x]);
+    store.moveGroup(y, -1);
+    expect(store.subgroupIds(one)).toEqual([y, x]);
+
+    store.moveGroupTo(two, 0);
+    expect(store.groupTree.map((g) => g.name)).toEqual(['Two', 'One', 'Y', 'X']);
+  });
+
+  it('moves a subgroup to another group or to the top level', () => {
+    const store = fourProjects();
+    const one = store.createGroup('One');
+    const two = store.createGroup('Two', { projectId: 'a' });
+    const x = store.createGroup('X', { projectId: 'b', parentId: one });
+    store.toggleGroupCollapsed(two);
+
+    store.placeGroup(x, two, 0);
+    expect(store.parentGroupId(x)).toBe(two);
+    expect(store.isGroupCollapsed(two)).toBe(false);
+    expect(store.groupIdForProject('b')).toBe(x);
+
+    store.placeGroup(x, null, 0);
+    expect(store.groupTree.map((g) => g.name)).toEqual(['X', 'One', 'Two']);
+  });
+
+  it('places a project into a subgroup, opening it and its parent', () => {
+    const store = fourProjects();
+    const client = store.createGroup('Client');
+    const web = store.createGroup('Web', { projectId: 'c', parentId: client });
+    store.toggleGroupCollapsed(web);
+    store.toggleGroupCollapsed(client);
+
+    store.placeProject('a', web, 1);
+    expect(store.groupIdForProject('a')).toBe(web);
+    expect(store.isGroupCollapsed(web)).toBe(false);
+    expect(store.isGroupCollapsed(client)).toBe(false);
+  });
+
+  it('folds a dragged group with its subgroups, and a dragged subgroup alone', () => {
+    const store = fourProjects();
+    const client = store.createGroup('Client', { projectId: 'd' });
+    const web = store.createGroup('Web', { projectId: 'c', parentId: client });
+    const ungrouped = store.sidebarRows.slice(0, 2);
+    store.beginDragFold({ groupId: client });
+    expect(store.sidebarRows).toEqual([...ungrouped, { kind: 'group', groupId: client }]);
+    store.endDragFold();
+
+    store.beginDragFold({ groupId: web });
+    expect(store.sidebarRows).toEqual([
+      ...ungrouped,
+      { kind: 'group', groupId: client },
+      { kind: 'project', projectId: 'd' },
+      { kind: 'group', groupId: web },
+    ]);
+    store.endDragFold();
+    expect(store.sidebarRows).toHaveLength(6);
+  });
+
+  it('creates a subgroup first under its parent with after: null', () => {
+    const store = fourProjects();
+    const client = store.createGroup('Client');
+    const other = store.createGroup('Other');
+    const web = store.createGroup('Web', { parentId: client });
+    const first = store.createGroup('First', { parentId: client, after: null });
+    expect(store.subgroupIds(client)).toEqual([first, web]);
+    expect(store.siblingGroupIds(null)).toEqual([client, other]);
+  });
+
+  it('treats a group whose parent is missing or a subgroup as top-level', () => {
+    const groups = [
+      { id: 'g1', name: '1', collapsed: false },
+      { id: 'g2', name: '2', collapsed: false, parentId: 'g1' },
+      { id: 'g3', name: '3', collapsed: false, parentId: 'g2' },
+      { id: 'g4', name: '4', collapsed: false, parentId: 'gone' },
+      { id: 'g5', name: '5', collapsed: false, parentId: 'g5' },
+    ];
+    expect([...resolveGroupParents(groups)]).toEqual([['g2', 'g1']]);
+  });
+});
