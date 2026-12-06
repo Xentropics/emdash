@@ -714,6 +714,11 @@ export class SidebarStore {
     this.updateGroups((groups) => groups.map((g) => (g.id === parentId ? { ...g, order } : g)));
   }
 
+  /** Put a project last in a group (a top-level group's last row, after its subgroups). */
+  addProjectToGroup(projectId: string, groupId: string): void {
+    this.placeProject(projectId, groupId, Number.MAX_SAFE_INTEGER);
+  }
+
   /** The ungrouped projects, then the top-level groups. */
   private topLevelChildren(): SidebarChild[] {
     return [

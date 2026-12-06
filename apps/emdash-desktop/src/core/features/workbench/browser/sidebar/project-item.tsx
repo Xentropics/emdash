@@ -5,6 +5,7 @@ import {
   FolderClosed,
   FolderPlus,
   FolderInput,
+  Folders,
   FolderOpen,
   Loader2,
   Pencil,
@@ -40,6 +41,7 @@ import {
 } from '@core/primitives/navigation/browser/navigation-hooks';
 import { cn } from '@core/primitives/styling/browser/cn';
 import {
+  MOVE_MENU_INLINE_GROUPS,
   SidebarItemMiniButton,
   SidebarMenuAction,
   SidebarMenuButton,
@@ -134,6 +136,45 @@ export const SidebarProjectItem = observer(function SidebarProjectItem({
       </Tooltip.Root>
     );
   };
+
+  const moveToGroupItems = (
+    <>
+      {sidebar.groupTree.map((group) => (
+        <ContextMenu.Item
+          key={group.id}
+          disabled={group.id === currentGroupId}
+          onClick={() => sidebar.moveProjectToGroup(projectId, group.id)}
+        >
+          {group.id === currentGroupId ? <Check className="size-4" /> : <span className="size-4" />}
+          {/* Subgroups are indented under their group. */}
+          <span className={cn('truncate', sidebar.groupDepth(group.id) === 1 && 'pl-3')}>
+            {group.name}
+          </span>
+        </ContextMenu.Item>
+      ))}
+      {currentGroupId && (
+        <ContextMenu.Item onClick={() => sidebar.moveProjectToGroup(projectId, null)}>
+          <span className="size-4" />
+          No group
+        </ContextMenu.Item>
+      )}
+    </>
+  );
+  const newGroupItem = (
+    <ContextMenu.Item
+      onClick={() =>
+        void openGroupNameModal({
+          mode: 'create',
+          projectId,
+          // Next to the project's group; ungrouped projects are above every group.
+          after: getSidebarStore().groupIdForProject(projectId) ?? null,
+        })
+      }
+    >
+      <FolderPlus className="size-4" />
+      New Group…
+    </ContextMenu.Item>
+  );
 
   return (
     <ContextMenu.Root>
@@ -246,45 +287,24 @@ export const SidebarProjectItem = observer(function SidebarProjectItem({
           Rename Project
         </ContextMenu.Item>
         <ContextMenu.Separator />
-        <ContextMenu.Group>
-          <ContextMenu.Label>Move to group</ContextMenu.Label>
-          {sidebar.groupTree.map((group) => (
-            <ContextMenu.Item
-              key={group.id}
-              disabled={group.id === currentGroupId}
-              onClick={() => sidebar.moveProjectToGroup(projectId, group.id)}
-            >
-              {group.id === currentGroupId ? (
-                <Check className="size-4" />
-              ) : (
-                <span className="size-4" />
-              )}
-              {/* Subgroups are indented under their group. */}
-              <span className={cn('truncate', sidebar.groupDepth(group.id) === 1 && 'pl-3')}>
-                {group.name}
-              </span>
-            </ContextMenu.Item>
-          ))}
-          {currentGroupId && (
-            <ContextMenu.Item onClick={() => sidebar.moveProjectToGroup(projectId, null)}>
-              <span className="size-4" />
-              No group
-            </ContextMenu.Item>
-          )}
-          <ContextMenu.Item
-            onClick={() =>
-              void openGroupNameModal({
-                mode: 'create',
-                projectId,
-                // Next to the project's group; ungrouped projects are above every group.
-                after: getSidebarStore().groupIdForProject(projectId) ?? null,
-              })
-            }
-          >
-            <FolderPlus className="size-4" />
-            New Group…
-          </ContextMenu.Item>
-        </ContextMenu.Group>
+        {sidebar.groupTree.length > MOVE_MENU_INLINE_GROUPS ? (
+          <>
+            <ContextMenu.Sub>
+              <ContextMenu.SubTrigger>
+                <Folders className="size-4" />
+                Move to Group
+              </ContextMenu.SubTrigger>
+              <ContextMenu.SubContent>{moveToGroupItems}</ContextMenu.SubContent>
+            </ContextMenu.Sub>
+            {newGroupItem}
+          </>
+        ) : (
+          <ContextMenu.Group>
+            <ContextMenu.Label>Move to group</ContextMenu.Label>
+            {moveToGroupItems}
+            {newGroupItem}
+          </ContextMenu.Group>
+        )}
         <ContextMenu.Separator />
         <ContextMenu.Item
           variant="destructive"

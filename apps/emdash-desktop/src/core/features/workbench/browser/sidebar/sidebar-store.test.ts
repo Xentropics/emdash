@@ -776,6 +776,24 @@ describe('SidebarStore mixed group order', () => {
     ).toEqual([y, 'c', x]);
   });
 
+  it('adds a project last in a group, after its subgroups', () => {
+    const store = threeProjects();
+    const client = store.createGroup('Client', { projectId: 'c' });
+    const web = store.createGroup('Web', { parentId: client });
+    store.placeChild({ kind: 'project', projectId: 'c' }, client, 1);
+
+    store.addProjectToGroup('a', client);
+    expect(store.groupIdForProject('a')).toBe(client);
+    expect(store.groupChildren(client)).toEqual([
+      { kind: 'group', groupId: web },
+      { kind: 'project', projectId: 'c' },
+      { kind: 'project', projectId: 'a' },
+    ]);
+
+    store.addProjectToGroup('b', web);
+    expect(store.groupIdForProject('b')).toBe(web);
+  });
+
   it('shows a group without a saved order with its projects first', () => {
     const store = threeProjects();
     const client = store.createGroup('Client', { projectId: 'c' });

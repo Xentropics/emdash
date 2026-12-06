@@ -5,6 +5,7 @@ export {
   menuItem,
   menuLabel,
   menuSeparator,
+  menuSubTrigger,
   positioner,
 } from '../dropdown-menu/dropdown-menu.css';
 

@@ -1,5 +1,6 @@
 import { ContextMenu as ContextMenuPrimitive } from '@base-ui/react/context-menu';
 import { cx } from '@styles/utilities/cx';
+import { ChevronRightIcon } from 'lucide-react';
 import * as styles from './context-menu.css';
 
 function ContextMenuRoot({ ...props }: ContextMenuPrimitive.Root.Props) {
@@ -84,6 +85,62 @@ function ContextMenuSeparator({ className, ...props }: ContextMenuPrimitive.Sepa
   );
 }
 
+function ContextMenuSub({ ...props }: ContextMenuPrimitive.SubmenuRoot.Props) {
+  return <ContextMenuPrimitive.SubmenuRoot data-slot="context-menu-sub" {...props} />;
+}
+
+function ContextMenuSubTrigger({
+  className,
+  inset,
+  children,
+  ...props
+}: ContextMenuPrimitive.SubmenuTrigger.Props & {
+  inset?: boolean;
+}) {
+  return (
+    <ContextMenuPrimitive.SubmenuTrigger
+      data-slot="context-menu-sub-trigger"
+      data-inset={inset}
+      className={cx(styles.menuSubTrigger, className)}
+      {...props}
+    >
+      {children}
+      <ChevronRightIcon style={{ marginLeft: 'auto' }} />
+    </ContextMenuPrimitive.SubmenuTrigger>
+  );
+}
+
+function ContextMenuSubContent({
+  className,
+  sideOffset = 0,
+  alignOffset = -3,
+  ...props
+}: ContextMenuPrimitive.Popup.Props &
+  Pick<ContextMenuPrimitive.Positioner.Props, 'sideOffset' | 'alignOffset'>) {
+  return (
+    <ContextMenuPrimitive.Portal>
+      <ContextMenuPrimitive.Positioner
+        className={styles.positioner}
+        side="right"
+        align="start"
+        sideOffset={sideOffset}
+        alignOffset={alignOffset}
+      >
+        <ContextMenuPrimitive.Popup
+          data-slot="context-menu-sub-content"
+          className={cx(
+            'surface-elevated',
+            styles.menuContent,
+            styles.contextMenuContent,
+            className
+          )}
+          {...props}
+        />
+      </ContextMenuPrimitive.Positioner>
+    </ContextMenuPrimitive.Portal>
+  );
+}
+
 export const ContextMenu = {
   Root: ContextMenuRoot,
   Trigger: ContextMenuTrigger,
@@ -92,4 +149,7 @@ export const ContextMenu = {
   Label: ContextMenuLabel,
   Item: ContextMenuItem,
   Separator: ContextMenuSeparator,
+  Sub: ContextMenuSub,
+  SubTrigger: ContextMenuSubTrigger,
+  SubContent: ContextMenuSubContent,
 };

@@ -320,7 +320,7 @@ export const AddProjectModal = observer(function AddProjectModal({
 
       if (result.kind === 'existing') {
         setSubmitState('idle');
-        modal.dismiss();
+        modal.complete({ projectId: result.projectId });
         navigate(projectViewDef({ projectId: result.projectId }));
         return;
       }
@@ -337,7 +337,7 @@ export const AddProjectModal = observer(function AddProjectModal({
           log.error(error);
         });
       setSubmitState('idle');
-      modal.dismiss();
+      modal.complete({ projectId: result.projectId });
       navigate(projectViewDef({ projectId: result.projectId }));
     } catch (error) {
       log.error(error);
@@ -495,7 +495,8 @@ export const AddProjectModal = observer(function AddProjectModal({
   );
 });
 
-export const addProjectModal = defineModal<void>()({
+/** Completes with the project that was added (or picked again when it already existed). */
+export const addProjectModal = defineModal<{ projectId: string }>()({
   id: 'addProjectModal',
   component: AddProjectModal,
 });

@@ -131,3 +131,6 @@ export const SidebarMenuRow = React.forwardRef<HTMLDivElement, SidebarMenuRowPro
     />
   )
 );
+
+/** Up to this many groups, a Move to group list sits inline in a menu; with more, in a submenu. */
+export const MOVE_MENU_INLINE_GROUPS = 5;
