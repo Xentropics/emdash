@@ -1,137 +1,125 @@
 import { describe, expect, it } from 'vitest';
-import {
-  groupDrop,
-  projectDropIndex,
-  projectPlacementAfterMove,
-  type GroupTree,
-} from './group-drop-target';
+import { sidebarDrop, type SidebarTree } from './group-drop-target';
 import type { SidebarRow } from './sidebar-store';
 
-// Folded for a project drag: 0 p-ungrouped | 1 [A] | 2 p-a1 | 3 p-a2 | 4 [B] | 5 [C] | 6 p-c
-const rows: SidebarRow[] = [
-  { kind: 'project', projectId: 'p-ungrouped' },
-  { kind: 'group', groupId: 'A' },
-  { kind: 'project', projectId: 'p-a1' },
-  { kind: 'project', projectId: 'p-a2' },
-  { kind: 'group', groupId: 'B' },
-  { kind: 'group', groupId: 'C' },
-  { kind: 'project', projectId: 'p-c' },
-];
+// pu is ungrouped; group A holds pa1, subgroup s (with ps) and pa2, in that
+// order; group B holds pb.
+const parents: Record<string, string | undefined> = { A: undefined, s: 'A', B: undefined };
+const projectGroups: Record<string, string | undefined> = {
+  pu: undefined,
+  pa1: 'A',
+  ps: 's',
+  pa2: 'A',
+  pb: 'B',
+};
 
-/** A tree from `parent` entries; top-level groups map to `undefined`. */
-function treeOf(parents: Record<string, string | undefined>): GroupTree {
-  const ids = Object.keys(parents);
+function treeOf(
+  groupParents: Record<string, string | undefined> = parents,
+  groupOfProject: Record<string, string | undefined> = projectGroups
+): SidebarTree {
+  const ids = Object.keys(groupParents);
   return {
-    parentOf: (id) => parents[id],
-    siblings: (parentId) => ids.filter((id) => (parents[id] ?? null) === parentId),
+    parentOf: (id) => groupParents[id],
+    siblings: (parentId) => ids.filter((id) => (groupParents[id] ?? null) === parentId),
+    groupOf: (projectId) => groupOfProject[projectId],
   };
 }
 
-const groupRows = (...ids: string[]): SidebarRow[] =>
+const rowsOf = (...ids: string[]): SidebarRow[] =>
   ids.map((id) =>
     id.startsWith('p') ? { kind: 'project', projectId: id } : { kind: 'group', groupId: id }
   );
 
-describe('groupDrop', () => {
-  // A dragged group is folded to its header, so it shows no projects or subgroups.
-  describe('top-level groups', () => {
-    // 0 p | 1 [A] | 2 pa | 3 [B] | 4 [C] | 5 pc
-    const list = groupRows('p', 'A', 'pa', 'B', 'C', 'pc');
-    const flat = treeOf({ A: undefined, B: undefined, C: undefined });
+describe('sidebarDrop: projects', () => {
+  // Folded for a project drag: 0 pu | 1 [A] | 2 pa1 | 3 [s] | 4 ps | 5 pa2 | 6 [B] | 7 pb
+  const rows = rowsOf('pu', 'A', 'pa1', 's', 'ps', 'pa2', 'B', 'pb');
+  const tree = treeOf();
 
-    it('takes the place of the header it is dropped on', () => {
-      expect(groupDrop(list, 4, 3, flat)).toEqual({ parentId: null, index: 1, slot: 3 });
-      expect(groupDrop(list, 3, 4, flat)).toEqual({ parentId: null, index: 2, slot: 5 });
-    });
-
-    it('goes into a group after its projects when dropped on one of them', () => {
-      expect(groupDrop(list, 4, 2, flat)).toEqual({ parentId: 'A', index: 0, slot: 3 });
-    });
-
-    it('becomes the first group when dropped on an ungrouped project', () => {
-      expect(groupDrop(list, 3, 0, flat)).toEqual({ parentId: null, index: 0, slot: 1 });
-    });
-
-    it('keeps a group with subgroups at the top level, right after the group', () => {
-      const withSub = treeOf({ A: undefined, B: undefined, C: undefined, c1: 'C' });
-      expect(groupDrop(list, 4, 2, withSub)).toEqual({ parentId: null, index: 1, slot: 3 });
-    });
-
-    it('returns null when nothing changes', () => {
-      expect(groupDrop(list, 3, 3, flat)).toBeNull();
-      const withSubB = treeOf({ A: undefined, B: undefined, C: undefined, b1: 'B' });
-      expect(groupDrop(list, 3, 2, withSubB)).toBeNull();
+  it('goes into a subgroup when dropped among its projects', () => {
+    expect(sidebarDrop(rows, 5, 4, tree, 0)).toEqual({
+      parentId: 's',
+      index: 0,
+      depth: 2,
+      slot: 4,
+      changed: true,
     });
   });
 
-  describe('subgroups', () => {
-    // 0 [A] | 1 [a1] | 2 [a2] | 3 pa2 | 4 [B] | 5 pb
-    const list = groupRows('A', 'a1', 'a2', 'pa2', 'B', 'pb');
-    const tree = treeOf({ A: undefined, a1: 'A', a2: 'A', B: undefined });
+  it('keeps its level just below a subgroup, and moves in when dragged right', () => {
+    // pa1 dragged down onto ps: it can stay in A (after s) or join s.
+    expect(sidebarDrop(rows, 2, 4, tree, 0)).toMatchObject({ parentId: 'A', index: 1, depth: 1 });
+    expect(sidebarDrop(rows, 2, 4, tree, 1)).toMatchObject({ parentId: 's', index: 1, depth: 2 });
+  });
 
-    it('reorders within its group, including to the end after the last subgroup', () => {
-      expect(groupDrop(list, 1, 2, tree)).toEqual({ parentId: 'A', index: 1, slot: 3 });
-      expect(groupDrop(list, 1, 3, tree)).toEqual({ parentId: 'A', index: 1, slot: 3 });
-      expect(groupDrop(list, 2, 1, tree)).toEqual({ parentId: 'A', index: 0, slot: 1 });
-    });
+  it('goes into a group whose header it is dropped on, from either side', () => {
+    expect(sidebarDrop(rows, 0, 6, tree, 0)).toMatchObject({ parentId: 'B', index: 0, slot: 6 });
+    expect(sidebarDrop(rows, 7, 1, tree, 0)).toMatchObject({ parentId: 'A', index: 0, slot: 2 });
+  });
 
-    it("moves into another group when dropped on that group's projects", () => {
-      expect(groupDrop(list, 1, 5, tree)).toEqual({ parentId: 'B', index: 0, slot: 5 });
-    });
+  it('becomes ungrouped above the first group and stays grouped at the end', () => {
+    expect(sidebarDrop(rows, 2, 0, tree, -1)).toMatchObject({ parentId: null, index: 0 });
+    expect(sidebarDrop(rows, 2, 7, tree, -1)).toMatchObject({ parentId: 'B', index: 1, depth: 1 });
+  });
 
-    it('becomes top-level when dropped on a top-level header', () => {
-      expect(groupDrop(list, 1, 4, tree)).toEqual({ parentId: null, index: 2, slot: 5 });
-      expect(groupDrop(list, 2, 0, tree)).toEqual({ parentId: null, index: 0, slot: 0 });
-    });
-
-    it('becomes the first group when dropped on an ungrouped project', () => {
-      const withUngrouped = groupRows('p', 'A', 'a1', 'B');
-      const t = treeOf({ A: undefined, a1: 'A', B: undefined });
-      expect(groupDrop(withUngrouped, 2, 0, t)).toEqual({ parentId: null, index: 0, slot: 1 });
-    });
+  it('reports a drop in its own place as unchanged', () => {
+    expect(sidebarDrop(rows, 5, 5, tree, 0)).toMatchObject({ changed: false, slot: 5 });
   });
 });
 
-describe('projectPlacementAfterMove', () => {
-  it('reorders within a group', () => {
-    expect(projectPlacementAfterMove(rows, 2, 3)).toEqual({ groupId: 'A', index: 1 });
+describe('sidebarDrop: groups', () => {
+  // s dragged, folded to its header: 0 pu | 1 [A] | 2 pa1 | 3 [s] | 4 pa2 | 5 [B] | 6 pb
+  const rows = rowsOf('pu', 'A', 'pa1', 's', 'pa2', 'B', 'pb');
+  const tree = treeOf();
+
+  it('moves between projects of its group', () => {
+    expect(sidebarDrop(rows, 3, 4, tree, 0)).toEqual({
+      parentId: 'A',
+      index: 2,
+      depth: 1,
+      slot: 4,
+      changed: true,
+    });
+    expect(sidebarDrop(rows, 3, 2, tree, 0)).toMatchObject({ parentId: 'A', index: 0, slot: 2 });
   });
 
-  it('moves into the group under the header it lands below', () => {
-    expect(projectPlacementAfterMove(rows, 0, 1)).toEqual({ groupId: 'A', index: 0 });
-    expect(projectPlacementAfterMove(rows, 2, 4)).toEqual({ groupId: 'B', index: 0 });
+  it('becomes top-level when dragged left where both levels fit', () => {
+    expect(sidebarDrop(rows, 3, 4, tree, -1)).toMatchObject({
+      parentId: null,
+      index: 2,
+      depth: 0,
+      slot: 4,
+    });
   });
 
-  it('moves into a following group after its projects', () => {
-    expect(projectPlacementAfterMove(rows, 0, 6)).toEqual({ groupId: 'C', index: 1 });
+  it('goes into another group among its projects', () => {
+    expect(sidebarDrop(rows, 3, 6, tree, 0)).toMatchObject({ parentId: 'B', index: 1, slot: 6 });
   });
 
-  it('ungroups when moved above the first group header (raw list move)', () => {
-    expect(projectPlacementAfterMove(rows, 3, 1)).toEqual({ groupId: null, index: 1 });
-    expect(projectPlacementAfterMove(rows, 6, 0)).toEqual({ groupId: null, index: 0 });
+  it('never sits among the ungrouped projects: it becomes the first group', () => {
+    expect(sidebarDrop(rows, 3, 0, tree, 0)).toMatchObject({
+      parentId: null,
+      index: 1,
+      depth: 0,
+      slot: 1,
+    });
   });
 
-  it('ignores moves of anything but a project', () => {
-    expect(projectPlacementAfterMove(rows, 1, 0)).toBeNull();
-  });
-});
-
-describe('projectDropIndex', () => {
-  const place = (from: number, to: number) =>
-    projectPlacementAfterMove(rows, from, projectDropIndex(rows, from, to));
-
-  it('drops into a group whose header is reached from below', () => {
-    expect(place(6, 4)).toEqual({ groupId: 'B', index: 0 });
-    expect(place(6, 1)).toEqual({ groupId: 'A', index: 0 });
-    expect(place(3, 1)).toEqual({ groupId: 'A', index: 0 });
+  it('never splits a subgroup', () => {
+    // g dragged up over ps, inside subgroup s: it goes to the nearest spot
+    // outside s, upward first.
+    const t = treeOf({ A: undefined, s: 'A', g: undefined, B: undefined });
+    const folded = rowsOf('A', 's', 'ps', 'g', 'B');
+    expect(sidebarDrop(folded, 3, 2, t, 0)).toMatchObject({ parentId: 'A', index: 0, slot: 1 });
   });
 
-  it('drops into a group whose header is reached from above', () => {
-    expect(place(0, 5)).toEqual({ groupId: 'C', index: 0 });
-  });
-
-  it('leaves project targets alone', () => {
-    expect(projectDropIndex(rows, 6, 0)).toBe(0);
-    expect(place(6, 0)).toEqual({ groupId: null, index: 0 });
+  it('keeps a group with subgroups at the top level', () => {
+    // A dragged with its subgroup s, folded: 0 pu | 1 [A] | 2 [B] | 3 pb
+    const folded = rowsOf('pu', 'A', 'B', 'pb');
+    expect(sidebarDrop(folded, 1, 3, tree, 1)).toMatchObject({
+      parentId: null,
+      index: 2,
+      depth: 0,
+      slot: 3,
+    });
   });
 });

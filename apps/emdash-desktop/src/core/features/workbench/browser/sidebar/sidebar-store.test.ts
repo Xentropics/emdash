@@ -704,3 +704,85 @@ describe('SidebarStore project subgroups', () => {
     expect([...resolveGroupParents(groups)]).toEqual([['g2', 'g1']]);
   });
 });
+
+describe('SidebarStore mixed group order', () => {
+  function threeProjects() {
+    // Default order is newest first: c, b, a.
+    return new SidebarStore(
+      projectManager([
+        { id: 'a', createdAt: '2026-01-01T00:00:00.000Z' },
+        { id: 'b', createdAt: '2026-01-02T00:00:00.000Z' },
+        { id: 'c', createdAt: '2026-01-03T00:00:00.000Z' },
+      ])
+    );
+  }
+
+  it('places projects and subgroups among each other in a group', () => {
+    const store = threeProjects();
+    const client = store.createGroup('Client', { projectId: 'c' });
+    store.placeProject('b', client, 1);
+    const web = store.createGroup('Web', { projectId: 'a', parentId: client });
+
+    store.placeChild({ kind: 'group', groupId: web }, client, 1);
+    expect(store.sidebarRows).toEqual([
+      { kind: 'group', groupId: client },
+      { kind: 'project', projectId: 'c' },
+      { kind: 'group', groupId: web },
+      { kind: 'project', projectId: 'a' },
+      { kind: 'project', projectId: 'b' },
+    ]);
+
+    store.placeChild({ kind: 'project', projectId: 'c' }, client, 2);
+    expect(store.groupChildren(client)).toEqual([
+      { kind: 'group', groupId: web },
+      { kind: 'project', projectId: 'b' },
+      { kind: 'project', projectId: 'c' },
+    ]);
+    expect(store.projectSections.find((s) => s.group?.id === client)?.projectIds).toEqual([
+      'b',
+      'c',
+    ]);
+  });
+
+  it("moves a project out of a subgroup to a place between its parent group's projects", () => {
+    const store = threeProjects();
+    const client = store.createGroup('Client', { projectId: 'c' });
+    store.placeProject('b', client, 1);
+    const web = store.createGroup('Web', { projectId: 'a', parentId: client });
+
+    store.placeChild({ kind: 'project', projectId: 'a' }, client, 1);
+    expect(store.groupIdForProject('a')).toBe(client);
+    expect(store.groupChildren(client)).toEqual([
+      { kind: 'project', projectId: 'c' },
+      { kind: 'project', projectId: 'a' },
+      { kind: 'project', projectId: 'b' },
+      { kind: 'group', groupId: web },
+    ]);
+  });
+
+  it('swaps subgroups on Move Up and keeps the projects where they are', () => {
+    const store = threeProjects();
+    const client = store.createGroup('Client', { projectId: 'c' });
+    const x = store.createGroup('X', { parentId: client });
+    const y = store.createGroup('Y', { parentId: client });
+    store.placeChild({ kind: 'group', groupId: x }, client, 0);
+    expect(
+      store.groupChildren(client).map((c) => (c.kind === 'group' ? c.groupId : c.projectId))
+    ).toEqual([x, 'c', y]);
+
+    store.moveGroup(y, -1);
+    expect(
+      store.groupChildren(client).map((c) => (c.kind === 'group' ? c.groupId : c.projectId))
+    ).toEqual([y, 'c', x]);
+  });
+
+  it('shows a group without a saved order with its projects first', () => {
+    const store = threeProjects();
+    const client = store.createGroup('Client', { projectId: 'c' });
+    const web = store.createGroup('Web', { parentId: client });
+    expect(store.groupChildren(client)).toEqual([
+      { kind: 'project', projectId: 'c' },
+      { kind: 'group', groupId: web },
+    ]);
+  });
+});

@@ -40,6 +40,12 @@ const sidebarProjectGroupSchema = z.object({
    * at the top level.
    */
   parentId: z.string().optional(),
+  /**
+   * Display order of a top-level group's projects and subgroups, as
+   * `project:<id>` and `group:<id>` keys. Children missing from it follow in
+   * the usual order (projects, then subgroups). Older builds ignore it.
+   */
+  order: z.array(z.string()).optional(),
 });
 
 export type SidebarProjectGroup = z.infer<typeof sidebarProjectGroupSchema>;

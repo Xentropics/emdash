@@ -1,155 +1,144 @@
-import { arrayMove } from '@dnd-kit/sortable';
 import type { SidebarRow } from './sidebar-store';
 
-/** How the groups nest, as far as a group drop needs to know. */
-export interface GroupTree {
+/** How groups nest and where projects are, as far as a drop needs to know. */
+export interface SidebarTree {
   /** The group's parent, `undefined` for a top-level group. */
   parentOf(groupId: string): string | undefined;
   /** Ids of the groups under `parentId` (`null` = top level), in order. */
   siblings(parentId: string | null): string[];
+  /** The group a project is in, `undefined` when it is ungrouped. */
+  groupOf(projectId: string): string | undefined;
 }
 
-export type GroupDrop = {
-  /** Parent of the group after the drop; `null` for a top-level group. */
+export type SidebarDrop = {
+  /** Group the dragged project or group lands in; `null` for the top level. */
   parentId: string | null;
-  /** Position among the groups under `parentId`, not counting the moved group. */
+  /**
+   * Position among the children of `parentId`, not counting the dragged row:
+   * a group's projects and subgroups in display order, or at the top level the
+   * ungrouped projects followed by the groups.
+   */
   index: number;
-  /** Row the dragged header slides to, so the list shows where it will land. */
+  /** Level it lands at (0 top level, 1 in a group, 2 in a subgroup), for its indent. */
+  depth: number;
+  /** Row the dragged row slides to, so the list shows where it will land. */
   slot: number;
+  /** Whether the drop moves it. */
+  changed: boolean;
 };
 
 /**
- * Where a group dropped on row `to` lands. A group only sits between whole
- * groups, so it lands at the level of the row it is dropped on:
- * - on a header it takes that header's place, as a sibling of that group;
- * - on a project it goes into that project's group, right after the subgroup
- *   the project is in, or first among the subgroups for a top-level group's
- *   own projects; on an ungrouped project it becomes the first group.
- * A group with subgroups stays top-level: dropped inside another group it goes
- * right after that group. `slot` is the row it lands on, which the sliding rows
- * show. `null` when nothing changes.
+ * Where a project or group dropped on row `to` of the folded `rows` lands. As
+ * in an outline, the rows slide to the spot under the pointer and the level
+ * there is the one the row already has, unless only one level fits; moving
+ * the pointer sideways by `depthOffset` indent steps picks a shallower or
+ * deeper level where several fit (just below a subgroup: in it or after it).
+ *
+ * - A project dropped on a group header from below goes into that group.
+ * - A group never splits a subgroup and never sits among the ungrouped
+ *   projects; under the pointer it moves to the nearest spot it can take.
+ * - A group with subgroups stays top-level.
  */
-export function groupDrop(
+export function sidebarDrop(
   rows: readonly SidebarRow[],
   from: number,
   to: number,
-  tree: GroupTree
-): GroupDrop | null {
+  tree: SidebarTree,
+  depthOffset: number
+): SidebarDrop | null {
   const dragged = rows[from];
   const over = rows[to];
-  if (dragged?.kind !== 'group' || !over || over.kind === 'task' || from === to) return null;
-  const groupId = dragged.groupId;
-  const canNest = tree.siblings(groupId).length === 0;
-  const siblings = (parentId: string | null) =>
-    tree.siblings(parentId).filter((id) => id !== groupId);
-  const after = (id: string, parentId: string | null) => siblings(parentId).indexOf(id) + 1;
+  if (!dragged || dragged.kind === 'task' || !over || over.kind === 'task') return null;
+  const depthOf = (row: SidebarRow) => rowDepth(row, tree);
+  const others = rows.filter((_, i) => i !== from);
+  const rangeAt = (slot: number) => depthRange(others, slot, dragged, tree);
 
-  let place: { parentId: string | null; index: number };
-  const header = over.kind === 'group' ? over.groupId : sectionHeader(rows, to, from);
-  const top = header && (tree.parentOf(header) ?? header);
-  if (!header || !top) {
-    place = { parentId: null, index: 0 };
-  } else if (over.kind === 'group') {
-    const parentId = tree.parentOf(header) ?? null;
-    const before = siblings(parentId).indexOf(header) + (from < to ? 1 : 0);
-    place =
-      parentId && !canNest
-        ? { parentId: null, index: after(parentId, null) }
-        : { parentId, index: before };
-  } else if (!canNest) {
-    place = { parentId: null, index: after(top, null) };
-  } else {
-    place = { parentId: top, index: header === top ? 0 : after(header, top) };
-  }
+  const wanted = dragged.kind === 'project' && over.kind === 'group' && from > to ? to + 1 : to;
+  const slot = nearestSlot(wanted, others.length, to >= from ? 1 : -1, (s) => !!rangeAt(s));
+  const range = slot === undefined ? undefined : rangeAt(slot);
+  if (slot === undefined || !range) return null;
 
-  const currentParent = tree.parentOf(groupId) ?? null;
-  if (
-    place.parentId === currentParent &&
-    tree.siblings(currentParent).indexOf(groupId) === place.index
-  ) {
-    return null;
-  }
-  return {
-    ...place,
-    slot: groupSlot(
-      rows.filter((_, i) => i !== from),
-      place,
-      tree,
-      groupId
-    ),
-  };
+  const ownDepth = depthOf(dragged);
+  const depth = Math.max(range.lo, Math.min(range.hi, ownDepth + depthOffset));
+  const place = placementAt(others, slot, depth, depthOf);
+  const current = placementAt(others, from, ownDepth, depthOf);
+  const changed = place.parentId !== current.parentId || place.index !== current.index;
+  return { ...place, depth, slot, changed };
 }
 
-/** Id of the group header above row `at`, skipping row `skip`; `undefined` when ungrouped. */
-function sectionHeader(rows: readonly SidebarRow[], at: number, skip: number): string | undefined {
-  for (let i = at - 1; i >= 0; i--) {
-    const row = rows[i];
-    if (i !== skip && row?.kind === 'group') return row.groupId;
+/** Level of a row: 0 top level, 1 in a group (or a subgroup header), 2 in a subgroup. */
+function rowDepth(row: SidebarRow, tree: SidebarTree): number {
+  if (row.kind === 'group') return tree.parentOf(row.groupId) ? 1 : 0;
+  const groupId = row.kind === 'project' ? tree.groupOf(row.projectId) : undefined;
+  if (!groupId) return 0;
+  return tree.parentOf(groupId) ? 2 : 1;
+}
+
+/**
+ * Levels the dragged row can take when inserted before `others[slot]`, or
+ * `null` when it cannot go there at all.
+ */
+function depthRange(
+  others: readonly SidebarRow[],
+  slot: number,
+  dragged: SidebarRow,
+  tree: SidebarTree
+): { lo: number; hi: number } | null {
+  const prev = others[slot - 1];
+  const next = others[slot];
+  const depthOf = (row: SidebarRow) => rowDepth(row, tree);
+  // Deepest: inside the header just above, or level with the row above.
+  let hi = !prev ? 0 : prev.kind === 'group' ? depthOf(prev) + 1 : depthOf(prev);
+  let lo: number;
+  if (dragged.kind === 'group') {
+    // A group never sits among the ungrouped projects.
+    if (next?.kind === 'project' && depthOf(next) === 0) return null;
+    const canNest = tree.siblings(dragged.groupId).length === 0;
+    hi = Math.min(hi, canNest ? 1 : 0);
+    lo = next ? depthOf(next) : 0;
+  } else {
+    // Ungrouped projects come before every group.
+    const belowAGroup = others.slice(0, slot).some((row) => row.kind === 'group');
+    const nextIsTop = !next || (next.kind === 'group' && depthOf(next) === 0);
+    lo = nextIsTop ? (belowAGroup ? 1 : 0) : depthOf(next);
+  }
+  return lo <= hi ? { lo, hi } : null;
+}
+
+/** The valid slot nearest `slot`, trying the direction of the drag first on a tie. */
+function nearestSlot(
+  slot: number,
+  max: number,
+  direction: 1 | -1,
+  valid: (slot: number) => boolean
+): number | undefined {
+  for (let distance = 0; distance <= max; distance++) {
+    const candidates =
+      distance === 0 ? [slot] : [slot + direction * distance, slot - direction * distance];
+    const found = candidates.find((s) => s >= 0 && s <= max && valid(s));
+    if (found !== undefined) return found;
   }
   return undefined;
 }
 
 /**
- * Row the group's header lands on in `others` (the rows without it): before
- * the sibling it goes in front of, or else at the end of its parent group.
+ * The parent and position a row inserted before `others[slot]` at `depth` gets:
+ * the nearest header one level up, and the rows at `depth` between it and the
+ * slot.
  */
-function groupSlot(
+function placementAt(
   others: readonly SidebarRow[],
-  place: { parentId: string | null; index: number },
-  tree: GroupTree,
-  groupId: string
-): number {
-  const headerRow = (id: string | undefined) =>
-    others.findIndex((row) => row.kind === 'group' && row.groupId === id);
-  const next = headerRow(tree.siblings(place.parentId).filter((id) => id !== groupId)[place.index]);
-  if (next !== -1) return next;
-  if (place.parentId === null) return others.length;
-  const parentRow = headerRow(place.parentId);
-  const end = others.findIndex(
-    (row, i) => i > parentRow && row.kind === 'group' && !tree.parentOf(row.groupId)
-  );
-  return end === -1 ? others.length : end;
-}
-
-export type ProjectPlacement = {
-  /** Group to place the project in; `null` for the ungrouped section. */
-  groupId: string | null;
-  /** Position among that section's projects, not counting the moved project. */
-  index: number;
-};
-
-/**
- * Where a project lands after the sortable list moves its row from `from` to
- * `to`, as the sliding rows show it: in the section of the nearest group
- * header above it (none means ungrouped), after the projects between that
- * header and it. Moving above the first header ungroups the project.
- */
-export function projectPlacementAfterMove(
-  rows: readonly SidebarRow[],
-  from: number,
-  to: number
-): ProjectPlacement | null {
-  const moved = arrayMove([...rows], from, to);
-  if (moved[to]?.kind !== 'project') return null;
-  let groupId: string | null = null;
+  slot: number,
+  depth: number,
+  depthOf: (row: SidebarRow) => number
+): { parentId: string | null; index: number } {
   let index = 0;
-  for (let i = to - 1; i >= 0; i--) {
-    const row = moved[i];
-    if (row?.kind === 'group') {
-      groupId = row.groupId;
-      break;
-    }
-    if (row?.kind === 'project') index++;
+  for (let i = slot - 1; i >= 0; i--) {
+    const row = others[i];
+    if (!row) continue;
+    const rowLevel = depthOf(row);
+    if (row.kind === 'group' && rowLevel === depth - 1) return { parentId: row.groupId, index };
+    if (rowLevel === depth) index++;
   }
-  return { groupId, index };
-}
-
-/**
- * Target index for a project dropped on row `to`. A group header always means
- * "into this group": coming from below, the list would put the project above
- * the header (in the section before it), so it takes the slot just under the
- * header instead. Every other target is used as is.
- */
-export function projectDropIndex(rows: readonly SidebarRow[], from: number, to: number): number {
-  return rows[to]?.kind === 'group' && from > to ? to + 1 : to;
+  return { parentId: null, index };
 }

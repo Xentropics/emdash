@@ -35,12 +35,7 @@ import {
   useWorkspaceSlots,
 } from '@core/primitives/navigation/browser/navigation-hooks';
 import { cn } from '@core/primitives/styling/browser/cn';
-import {
-  groupDrop,
-  type GroupTree,
-  projectDropIndex,
-  projectPlacementAfterMove,
-} from './group-drop-target';
+import { sidebarDrop, type SidebarTree } from './group-drop-target';
 import { SidebarProjectGroupItem } from './project-group-item';
 import { SidebarProjectItem } from './project-item';
 import { SidebarTaskItem } from './task-item';
@@ -110,18 +105,24 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
   const navCollapsed = navStateRef.current.collapsed;
 
   const allDndIds = useMemo(() => rows.map(rowToDndId), [rows]);
-  // Slide rows to where the drop will put the project or group (see
-  // `projectDropIndex` and `groupDrop`).
+  /** Indent steps the pointer has moved sideways during a drag (see `sidebarDrop`). */
+  const depthOffsetRef = useRef(0);
+  /** Level the dragged project or group will land at, for the indent of its row. */
+  const [dropDepth, setDropDepth] = useState<number | null>(null);
+  // Slide rows to where the drop will put the project or group (see `sidebarDrop`).
   const sortingStrategy = useMemo<SortingStrategy>(
     () => (args) => {
       const kind = rows[args.activeIndex]?.kind;
       const overIndex =
-        kind === 'project'
-          ? projectDropIndex(rows, args.activeIndex, args.overIndex)
-          : kind === 'group'
-            ? (groupDrop(rows, args.activeIndex, args.overIndex, sidebarGroupTree())?.slot ??
-              args.activeIndex)
-            : args.overIndex;
+        kind === 'project' || kind === 'group'
+          ? (sidebarDrop(
+              rows,
+              args.activeIndex,
+              args.overIndex,
+              sidebarTree(),
+              depthOffsetRef.current
+            )?.slot ?? args.activeIndex)
+          : args.overIndex;
       return verticalListSortingStrategy({ ...args, overIndex });
     },
     [rows]
@@ -231,10 +232,19 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
     sidebar.beginDragFold(dragged.kind === 'group' ? { groupId: dragged.groupId } : 'project');
   }
 
-  function handleDragMove({ delta }: DragMoveEvent) {
+  function handleDragMove({ over, delta }: DragMoveEvent) {
     if (dragStart && !dragStart.moved && Math.abs(delta.y) > ROW_HEIGHT / 2) {
       setDragStart({ ...dragStart, moved: true });
     }
+    depthOffsetRef.current = Math.round(delta.x / PROJECT_INDENT_PX);
+    const from = activeDragIndex;
+    const to = over ? allDndIds.indexOf(String(over.id)) : -1;
+    const drop =
+      from !== -1 && to !== -1
+        ? sidebarDrop(rows, from, to, sidebarTree(), depthOffsetRef.current)
+        : null;
+    const depth = drop?.depth ?? null;
+    if (depth !== dropDepth) setDropDepth(depth);
   }
 
   // Hovering a project or group over a collapsed group for a moment opens it.
@@ -260,6 +270,8 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
   }
 
   function endDrag(droppedIntoGroupId?: string | null) {
+    depthOffsetRef.current = 0;
+    setDropDepth(null);
     cancelOpenGroupTimer();
     setDragStart(null);
     setActiveDragId(null);
@@ -268,7 +280,8 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
 
   function handleDragEnd(event: DragEndEvent) {
     const { active, over } = event;
-    endDrag(over ? applyDrop(rows, String(active.id), String(over.id)) : undefined);
+    const depthOffset = Math.round(event.delta.x / PROJECT_INDENT_PX);
+    endDrag(over ? applyDrop(rows, String(active.id), String(over.id), depthOffset) : undefined);
   }
 
   return (
@@ -295,7 +308,9 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
             >
               {virtualizer.getVirtualItems().map((vItem) => {
                 const row = rows[vItem.index];
-                return row ? renderRow(row, vItem.start, vItem.size) : null;
+                if (!row) return null;
+                const isDragged = rowToDndId(row) === activeDragId;
+                return renderRow(row, vItem.start, vItem.size, isDragged ? dropDepth : null);
               })}
             </div>
           </div>
@@ -308,7 +323,9 @@ export const SidebarVirtualList = observer(function SidebarVirtualList() {
   );
 });
 
-function renderRow(row: SidebarRow, top: number, height: number) {
+/** `depth` overrides the row's level (the dragged row shows where it will land). */
+function renderRow(row: SidebarRow, top: number, height: number, depth: number | null) {
+  const level = depth ?? guideCount(row);
   const dndId = rowToDndId(row);
   const style: React.CSSProperties = {
     position: 'absolute',
@@ -316,15 +333,15 @@ function renderRow(row: SidebarRow, top: number, height: number) {
     left: 0,
     width: '100%',
     height: `${height}px`,
-    paddingLeft: rowIndent(row),
+    paddingLeft: depth === null ? rowIndent(row) : depth * PROJECT_INDENT_PX,
   };
   // One guide line per group level the row sits in.
-  const guide = Array.from({ length: guideCount(row) }, (_, level) => (
+  const guide = Array.from({ length: level }, (_, guideLevel) => (
     <span
-      key={level}
+      key={guideLevel}
       aria-hidden
       className="pointer-events-none absolute inset-y-0 w-px bg-border"
-      style={{ left: GROUP_GUIDE_X_PX + level * PROJECT_INDENT_PX }}
+      style={{ left: GROUP_GUIDE_X_PX + guideLevel * PROJECT_INDENT_PX }}
     />
   ));
   if (row.kind === 'group') {
@@ -434,7 +451,8 @@ const sidebarCollision: CollisionDetection = (args) => {
 function applyDrop(
   rows: SidebarRow[],
   activeId: string,
-  overId: string
+  overId: string,
+  depthOffset: number
 ): string | null | undefined {
   const sidebar = getSidebarStore();
   const ids = rows.map(rowToDndId);
@@ -446,22 +464,22 @@ function applyDrop(
     sidebar.placeProject(dragged.projectId, null, 0);
     return null;
   }
-  if (from === -1 || to === -1 || from === to) return undefined;
+  if (from === -1 || to === -1) return undefined;
 
-  if (dragged.kind === 'group') {
-    const placement = groupDrop(rows, from, to, sidebarGroupTree());
-    if (!placement) return undefined;
-    sidebar.placeGroup(dragged.groupId, placement.parentId, placement.index);
-    return placement.parentId;
+  if (dragged.kind === 'group' || dragged.kind === 'project') {
+    const drop = sidebarDrop(rows, from, to, sidebarTree(), depthOffset);
+    if (!drop?.changed) return undefined;
+    sidebar.placeChild(
+      dragged.kind === 'group'
+        ? { kind: 'group', groupId: dragged.groupId }
+        : { kind: 'project', projectId: dragged.projectId },
+      drop.parentId,
+      drop.index
+    );
+    return drop.parentId;
   }
 
-  if (dragged.kind === 'project') {
-    const placement = projectPlacementAfterMove(rows, from, projectDropIndex(rows, from, to));
-    if (!placement) return undefined;
-    sidebar.placeProject(dragged.projectId, placement.groupId, placement.index);
-    return placement.groupId;
-  }
-
+  if (from === to) return undefined;
   const over = parseDndId(overId);
   if (over?.kind !== 'task' || over.projectId !== dragged.projectId) return undefined;
   const taskIds = rows
@@ -478,12 +496,13 @@ function applyDrop(
   return undefined;
 }
 
-/** The sidebar's group nesting, for the group drop helpers. */
-function sidebarGroupTree(): GroupTree {
+/** The sidebar's groups and projects, for `sidebarDrop`. */
+function sidebarTree(): SidebarTree {
   const sidebar = getSidebarStore();
   return {
     parentOf: (id) => sidebar.parentGroupId(id),
     siblings: (parentId) => sidebar.siblingGroupIds(parentId),
+    groupOf: (projectId) => sidebar.groupIdForProject(projectId),
   };
 }
 

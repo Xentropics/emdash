@@ -150,6 +150,17 @@ class FakeSidebarStore {
   }
   openGroupWhileDragging() {}
   moveGroupTo() {}
+  siblingGroupIds(): string[] {
+    return [];
+  }
+  placeChild(
+    item: { kind: 'project'; projectId: string } | { kind: 'group'; groupId: string },
+    parentId: string | null,
+    index: number
+  ) {
+    if (item.kind !== 'project') throw new Error('no groups in this list');
+    this.placeProject(item.projectId, parentId, index);
+  }
   placeProject(projectId: string, groupId: string | null, index: number) {
     expect(groupId).toBeNull();
     const ids = this.projects.map((p) => p.id).filter((id) => id !== projectId);
@@ -332,6 +343,7 @@ function dragAndDrop(
   act(() =>
     h.dndProps?.onDragEnd({
       active: { id: dndId(active), rect: { current: { translated: null } } },
+      delta: { x: 0, y: 0 },
       over: {
         id: dndId(over),
         rect: { top: viewportTop(c.overIndex), height: ROW, left: 0, width: 200 },

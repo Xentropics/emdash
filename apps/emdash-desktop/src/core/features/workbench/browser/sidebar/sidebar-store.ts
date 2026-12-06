@@ -56,6 +56,48 @@ export type SidebarProjectSection = {
   projectIds: string[];
 };
 
+/** A project or a subgroup in a group, or a project or group at the top level. */
+export type SidebarChild =
+  | { kind: 'project'; projectId: string }
+  | { kind: 'group'; groupId: string };
+
+const projectChild = (projectId: string): SidebarChild => ({ kind: 'project', projectId });
+const groupChild = (groupId: string): SidebarChild => ({ kind: 'group', groupId });
+
+/** The key a child has in a group's saved `order`. */
+export function childKey(child: SidebarChild): string {
+  return child.kind === 'project' ? `project:${child.projectId}` : `group:${child.groupId}`;
+}
+
+/** `children` in the saved `order`, followed by those not in it, in their own order. */
+export function orderChildren(
+  children: readonly SidebarChild[],
+  order: readonly string[] | undefined
+): SidebarChild[] {
+  if (!order?.length) return [...children];
+  const byKey = new Map(children.map((child) => [childKey(child), child]));
+  const ordered: SidebarChild[] = [];
+  for (const key of order) {
+    const child = byKey.get(key);
+    if (!child) continue;
+    ordered.push(child);
+    byKey.delete(key);
+  }
+  return [...ordered, ...byKey.values()];
+}
+
+/**
+ * Rewrite a parent's saved `order` for a new sibling order of its subgroups
+ * (Move Up/Down): the subgroups swap places, its projects stay where they are.
+ */
+function reorderSubgroupKeys(order: readonly string[], siblings: readonly string[]): string[] {
+  const siblingKeys = siblings.map((id) => childKey(groupChild(id)));
+  const keys = new Set(siblingKeys);
+  const placed = siblingKeys.filter((key) => order.includes(key));
+  let next = 0;
+  return order.map((key) => (keys.has(key) ? (placed[next++] ?? key) : key));
+}
+
 function newGroupId(): string {
   return `group-${crypto.randomUUID()}`;
 }
@@ -335,17 +377,37 @@ export class SidebarStore {
     ];
   }
 
+  /**
+   * A top-level group's projects and subgroups in display order: as saved in
+   * the group's `order`, then any not in it (its projects, then its subgroups).
+   */
+  groupChildren(groupId: string): SidebarChild[] {
+    const own = this.projectSections.find((s) => s.group?.id === groupId)?.projectIds ?? [];
+    return orderChildren(
+      [...own.map(projectChild), ...this.subgroupIds(groupId).map(groupChild)],
+      this.projectGroups.find((g) => g.id === groupId)?.order
+    );
+  }
+
   get sidebarRows(): SidebarRow[] {
     const rows: SidebarRow[] = [];
-    for (const section of this.projectSections) {
-      if (section.group) {
-        const parentId = this.parentGroupId(section.group.id);
-        if (parentId && this.isGroupCollapsed(parentId)) continue;
-        rows.push({ kind: 'group', groupId: section.group.id });
-        if (this.isGroupCollapsed(section.group.id)) continue;
-      }
-      for (const projectId of section.projectIds) {
-        this.pushProjectRows(rows, projectId);
+    const projectsOf = new Map(
+      this.projectSections.map((section) => [section.group?.id ?? null, section.projectIds])
+    );
+    for (const projectId of projectsOf.get(null) ?? []) this.pushProjectRows(rows, projectId);
+    for (const topId of this.siblingGroupIds(null)) {
+      rows.push({ kind: 'group', groupId: topId });
+      if (this.isGroupCollapsed(topId)) continue;
+      for (const child of this.groupChildren(topId)) {
+        if (child.kind === 'project') {
+          this.pushProjectRows(rows, child.projectId);
+          continue;
+        }
+        rows.push({ kind: 'group', groupId: child.groupId });
+        if (this.isGroupCollapsed(child.groupId)) continue;
+        for (const projectId of projectsOf.get(child.groupId) ?? []) {
+          this.pushProjectRows(rows, projectId);
+        }
       }
     }
     return rows;
@@ -614,11 +676,50 @@ export class SidebarStore {
       target.splice(Math.max(0, Math.min(index, target.length)), 0, groupId);
       if (parentId !== null) nextChildren.set(parentId, target);
       return buildGroupTree(
-        groups.map((g) => (g.id === parentId ? { ...g, collapsed: false } : g)),
+        groups.map((g) =>
+          g.id !== parentId
+            ? g
+            : {
+                ...g,
+                collapsed: false,
+                ...(g.order && { order: reorderSubgroupKeys(g.order, target) }),
+              }
+        ),
         nextTops,
         nextChildren
       );
     });
+  }
+
+  /**
+   * Put a project or group at `index` among the children of `parentId`, not
+   * counting the item itself. In a top-level group its projects and subgroups
+   * mix; at the top level (`null`) the ungrouped projects come before the groups.
+   */
+  placeChild(item: SidebarChild, parentId: string | null, index: number): void {
+    const key = childKey(item);
+    const children = (
+      parentId === null ? this.topLevelChildren() : this.groupChildren(parentId)
+    ).filter((child) => childKey(child) !== key);
+    const at = Math.max(0, Math.min(index, children.length));
+    const before = children.slice(0, at);
+    if (item.kind === 'project') {
+      const projectIndex = before.filter((c) => c.kind === 'project').length;
+      this.placeProject(item.projectId, parentId, projectIndex);
+    } else {
+      this.placeGroup(item.groupId, parentId, before.filter((c) => c.kind === 'group').length);
+    }
+    if (parentId === null) return;
+    const order = [...before, item, ...children.slice(at)].map(childKey);
+    this.updateGroups((groups) => groups.map((g) => (g.id === parentId ? { ...g, order } : g)));
+  }
+
+  /** The ungrouped projects, then the top-level groups. */
+  private topLevelChildren(): SidebarChild[] {
+    return [
+      ...(this.projectSections[0]?.projectIds ?? []).map(projectChild),
+      ...this.siblingGroupIds(null).map(groupChild),
+    ];
   }
 
   /** Move a project into a group (`null` = ungrouped), keeping its relative order. */
