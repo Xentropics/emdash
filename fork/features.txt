@@ -7,7 +7,7 @@
 fix/untracked-file-reads|packages/core/src/runtimes/git/node/checkout/ops/untracked-stats.ts||v1.2.13
 feat/sidebar-project-groups|apps/emdash-desktop/src/core/features/workbench/browser/sidebar/group-drop-target.ts|
 # Local only: one level of subgroups.
-feat/sidebar-project-subgroups|apps/emdash-desktop/src/core/features/workbench/browser/sidebar/group-drop-target.ts|GroupTree|origin/feat/sidebar-project-groups
+feat/sidebar-project-subgroups|apps/emdash-desktop/src/core/features/workbench/browser/sidebar/group-drop-target.ts|sidebarDrop|origin/feat/sidebar-project-groups
 feat/folder-dialog-new-folder|apps/emdash-desktop/src/main/core/app/service.ts|'createDirectory'
 feat/sidebar-pin-copies|apps/emdash-desktop/src/core/features/workbench/contributions/mementos.ts|workbench.sidebar-pins
 # Local only: a pinned task stays in its project's list too (PR #3445 keeps it in Pinned only).
