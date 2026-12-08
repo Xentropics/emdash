@@ -34,6 +34,7 @@ import type {
   DeleteWorkspaceError,
   DeleteWorktreeError,
   MeasureUsageError,
+  RelocateWorkspaceError,
   RunScriptError,
   UpdateWorktreeError,
   WorkspaceNotFoundError,
@@ -52,6 +53,7 @@ import type {
   PatchPersonalProjectConfigInput,
   ProjectConfigState,
   RefreshWorkspacesInput,
+  RelocateWorkspaceInput,
   RetryStepInput,
   RunScriptInput,
   UpdateWorktreeInput,
@@ -525,6 +527,104 @@ export class WorkspaceRegistryRuntime {
       }
       return await this.removeWorkspace(input);
     });
+  }
+
+  /**
+   * Points a repository record at the folder the user moved it to. Held under the
+   * per-workspace claim like the other mutators; the path swap itself lands on the
+   * mutation lane, re-checked against the live store. Identity survives: id, worktree
+   * children, personal config, and attachments stay keyed as they were.
+   */
+  relocateWorkspace(
+    input: RelocateWorkspaceInput
+  ): Promise<Result<WorkspaceRecord, RelocateWorkspaceError>> {
+    return this.workspaceClaims.runExclusive(input.workspaceId, async () => {
+      await this.bootConfigHydration;
+      const record = this.store.get(input.workspaceId);
+      if (!record) return err({ type: 'workspace-not-found', workspaceId: input.workspaceId });
+      if (record.kind !== 'repository') {
+        return err({ type: 'not-a-repository', workspaceId: input.workspaceId });
+      }
+      const canonical = await canonicalizeWorkspacePath(input.path);
+      if (canonical === null) return err({ type: 'path-not-found', path: input.path });
+
+      const owner = this.store.getByPath(canonical);
+      if (owner && owner.id !== record.id) {
+        return err({ type: 'path-conflict', path: canonical, workspaceId: owner.id });
+      }
+      const inspection = await this.inspector(canonical);
+      if (inspection.kind === 'inspect-failed') {
+        return err({ type: 'inspect-failed', path: canonical, message: inspection.message });
+      }
+      if (inspection.kind !== 'repository') {
+        return err({ type: 'not-a-repository-root', path: canonical, kind: inspection.kind });
+      }
+      if (this.store.pathsEqual(record.path, canonical)) {
+        // Same folder: nothing to relink; rescan so a stale 'missing' clears now.
+        this.settleScan({ kind: 'workspace', id: record.id, mode: 'full' });
+        return ok(this.toWire(record));
+      }
+      if ((await this.countSessions(record.path)) > 0) {
+        return err({ type: 'workspace-active', workspaceId: input.workspaceId });
+      }
+      // Scripts and watchers of an activation belong to the old folder.
+      if (this.overlays.get(record.id)?.activation) await this.deactivateLocked(record);
+
+      await this.repairLinkedWorktrees(record.id, canonical);
+
+      const relocated = await this.enqueue(async () => {
+        const current = this.store.get(input.workspaceId);
+        if (!current) return null;
+        const claimed = this.store.getByPath(canonical);
+        if (claimed && claimed.id !== current.id) return claimed.id;
+        this.scanner.evict(current.id);
+        this.configs.delete(current.id);
+        await this.refreshConfig(current.id, canonical);
+        this.saveRecord(
+          { ...current, path: canonical, observedStatus: 'present', git: null },
+          this.clock.now()
+        );
+        return current.id;
+      });
+      if (relocated === null) {
+        return err({ type: 'workspace-not-found', workspaceId: input.workspaceId });
+      }
+      if (relocated !== input.workspaceId) {
+        return err({ type: 'path-conflict', path: canonical, workspaceId: relocated });
+      }
+      this.logger.info?.(
+        `relocated workspace '${record.id}' from '${record.path}' to '${canonical}'`
+      );
+      this.settleScan({ kind: 'workspace', id: record.id, mode: 'full' });
+      const current = this.store.get(input.workspaceId);
+      return current
+        ? ok(this.toWire(current))
+        : err({ type: 'workspace-not-found', workspaceId: input.workspaceId });
+    });
+  }
+
+  /**
+   * A moved repository leaves every linked worktree's `.git` file pointing at the old
+   * admin directory; `git worktree repair` rewrites both directions. Best-effort: a
+   * failure is logged and the next scan reports whatever git still cannot resolve.
+   */
+  private async repairLinkedWorktrees(repositoryId: string, repositoryPath: string): Promise<void> {
+    const worktreePaths: string[] = [];
+    for (const child of this.store.list()) {
+      if (child.kind === 'worktree' && child.parentId === repositoryId) {
+        if (await isDirectory(child.path)) worktreePaths.push(child.path);
+      }
+    }
+    if (worktreePaths.length === 0) return;
+    const exec = this.gitContext.exec(repositoryPath, {
+      tier: 'activation',
+      repository: repositoryPath,
+    });
+    try {
+      await exec.exec(['worktree', 'repair', '--', ...worktreePaths], { timeoutMs: 60_000 });
+    } catch (error) {
+      this.logger.warn?.(`git worktree repair in '${repositoryPath}' failed`, { error });
+    }
   }
 
   /**

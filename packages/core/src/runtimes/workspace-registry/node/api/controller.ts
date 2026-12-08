@@ -34,6 +34,7 @@ export function createWorkspaceRegistryController(runtime: WorkspaceRegistryRunt
     deleteWorktree: (input) => runtime.deleteWorktree(input),
     measureUsage: (input, meta) => runtime.measureUsage(input, meta.signal),
     refresh: (input) => runtime.refresh(input),
+    relocateWorkspace: (input) => runtime.relocateWorkspace(input),
     retryStep: (input) => runtime.retryStep(input),
     runScript: (input) => runtime.runScript(input),
     updateWorktree: (input) => runtime.updateWorktree(input),

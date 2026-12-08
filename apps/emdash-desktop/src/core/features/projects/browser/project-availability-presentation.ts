@@ -21,6 +21,7 @@ export type ProjectCorrectiveAction =
   | 'diagnostics'
   | 'update-client'
   | 'configure'
+  | 'locate-folder'
   | 'relink-project'
   | 'remove-project';
 
@@ -52,6 +53,7 @@ export type ProjectAvailabilityAction = {
     | 'diagnostics'
     | 'update-client'
     | 'configure'
+    | 'locate-folder'
     | 'relink-project'
     | 'remove-project';
   label: string;
@@ -323,9 +325,10 @@ const issuePresentationDescriptors: Record<
     title: () => '',
   },
   'repository-missing': {
-    correctiveActions: ['retry'],
+    correctiveActions: ['locate-folder', 'retry'],
     title: () => 'Repository is missing',
-    detail: () => 'Restore the repository or relink the Project, then retry.',
+    detail: () =>
+      'If you moved or renamed its folder, locate it. Otherwise restore the repository, then retry.',
   },
   'repository-unavailable': {
     correctiveActions: ['retry', 'diagnostics'],
@@ -419,6 +422,8 @@ function recoveryActions(
           'configure',
           host.kind === 'local' ? 'Configure Runtime' : 'Configure Machine'
         );
+      case 'locate-folder':
+        return action('locate-folder', 'Locate Folder…');
       case 'relink-project':
         return action('relink-project', 'Relink Project');
       case 'remove-project':

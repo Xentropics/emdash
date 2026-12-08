@@ -9,6 +9,7 @@ import {
   deleteWorkspaceErrorSchema,
   deleteWorktreeErrorSchema,
   measureUsageErrorSchema,
+  relocateWorkspaceErrorSchema,
   runScriptErrorSchema,
   updateWorktreeErrorSchema,
   workspaceNotFoundErrorSchema,
@@ -27,6 +28,7 @@ import {
   patchPersonalProjectConfigInputSchema,
   projectConfigStateSchema,
   refreshWorkspacesInputSchema,
+  relocateWorkspaceInputSchema,
   retryStepInputSchema,
   runScriptInputSchema,
   updateWorktreeInputSchema,
@@ -114,6 +116,23 @@ export const workspaceRegistryContract = defineContract({
     input: createWorkspaceInputSchema,
     data: workspaceRecordSchema,
     error: createWorkspaceErrorSchema,
+  }),
+
+  /**
+   * The one sanctioned path change of a registered repository: the user moved or
+   * renamed its folder and points the record at the new location. Identity (id,
+   * worktree children, personal config, attachments) survives; only path follows, the
+   * way moved worktrees relink by admin name on a scan. The new folder must be the top
+   * of a git repository that no other record owns. Linked worktrees are repaired
+   * (`git worktree repair`) so their `.git` files point at the new admin directory.
+   * Refused while sessions run in the current folder; an activation without sessions
+   * is deactivated first. Never moves or copies files.
+   */
+  relocateWorkspace: fallible({
+    input: relocateWorkspaceInputSchema,
+    data: workspaceRecordSchema,
+    error: relocateWorkspaceErrorSchema,
+    callTimeoutMs: 0,
   }),
 
   /**

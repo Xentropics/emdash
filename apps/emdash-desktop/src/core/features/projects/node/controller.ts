@@ -18,6 +18,7 @@ import { renameProject } from './operations/renameProject';
 import { resolveRepositoryDestination } from './operations/resolve-repository-destination';
 import { trustProjectRepository } from './operations/trust-repository';
 import { updateProjectConnection } from './operations/updateProjectConnection';
+import { updateProjectPath } from './operations/updateProjectPath';
 import { countProjectsUsingProviderAccount } from './settings/count-projects-using-provider-account';
 
 export type ProjectOperationDependencies = CreateProjectDependencies & {
@@ -63,6 +64,8 @@ export function createProjectOperations(dependencies: ProjectOperationDependenci
       countProjectsUsingProviderAccount(db, providerId, accountId),
     updateProjectConnection: (projectId: string, connectionId: string) =>
       updateProjectConnection(db, dependencies.runtimes, projects, projectId, connectionId),
+    updateProjectPath: (projectId: string, path: string) =>
+      updateProjectPath(db, dependencies.runtimes, projects, projectId, path),
     renameProject: (projectId: string, name: string) => renameProject(db, projectId, name),
   };
 }

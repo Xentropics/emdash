@@ -62,6 +62,25 @@ export const deleteWorktreeErrorSchema = z.discriminatedUnion('type', [
 ]);
 export type DeleteWorktreeError = z.infer<typeof deleteWorktreeErrorSchema>;
 
+/**
+ * relocateWorkspace's refusals. Each leaves the record untouched; nothing on disk is
+ * ever moved or written by the verb except `git worktree repair` of its own worktrees.
+ */
+export const relocateWorkspaceErrorSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('workspace-not-found'), workspaceId: z.string() }),
+  /** Only repository records relocate; worktrees already follow the disk by admin name. */
+  z.object({ type: z.literal('not-a-repository'), workspaceId: z.string() }),
+  z.object({ type: z.literal('path-not-found'), path: z.string() }),
+  /** The chosen folder is not the top of a git repository (a plain folder or a worktree). */
+  z.object({ type: z.literal('not-a-repository-root'), path: z.string(), kind: z.string() }),
+  /** Another registered workspace already owns the chosen folder. */
+  z.object({ type: z.literal('path-conflict'), path: z.string(), workspaceId: z.string() }),
+  /** Live sessions run in the current folder: a workspace never moves under them. */
+  z.object({ type: z.literal('workspace-active'), workspaceId: z.string() }),
+  z.object({ type: z.literal('inspect-failed'), path: z.string(), message: z.string() }),
+]);
+export type RelocateWorkspaceError = z.infer<typeof relocateWorkspaceErrorSchema>;
+
 export const activateWorkspaceErrorSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('workspace-not-found'), workspaceId: z.string() }),
   /** The record survives as observedStatus 'missing' but there is nothing to prepare. */

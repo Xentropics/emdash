@@ -81,7 +81,7 @@ const expectedIssues: ExpectedIssue[] = [
   ['not-configured', 'blocked', ['configure']],
   ['host-identity-lost', 'blocked', ['relink-project', 'remove-project']],
   ['attachment-unavailable', 'automatic', []],
-  ['repository-missing', 'manual', ['retry']],
+  ['repository-missing', 'manual', ['locate-folder', 'retry']],
   ['repository-unavailable', 'manual', ['retry', 'diagnostics']],
   ['unexpected', 'manual', ['retry', 'diagnostics']],
   ['project-missing', 'dispose-context', []],
@@ -222,7 +222,12 @@ describe('classifyProjectAvailability', () => {
       ['Relink Project', 'Remove Project'],
     ],
     ['attachment-unavailable', 'Opening Project on Orion', [], []],
-    ['repository-missing', 'Repository is missing', ['Retry'], ['Retry']],
+    [
+      'repository-missing',
+      'Repository is missing',
+      ['Locate Folder…', 'Retry'],
+      ['Locate Folder…', 'Retry'],
+    ],
     [
       'repository-unavailable',
       'Repository is unavailable',

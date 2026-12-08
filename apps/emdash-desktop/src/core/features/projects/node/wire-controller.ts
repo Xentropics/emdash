@@ -71,6 +71,8 @@ export function createProjectsWireController(
         projectOperations.countProjectsUsingProviderAccount(providerId, accountId),
       updateProjectConnection: ({ projectId, connectionId }) =>
         projectOperations.updateProjectConnection(projectId, connectionId),
+      updateProjectPath: ({ projectId, path }) =>
+        projectOperations.updateProjectPath(projectId, path),
       renameProject: ({ projectId, name }) => projectOperations.renameProject(projectId, name),
       recoverAttachment: ({ projectId }) => dependencies.projects.recover(projectId),
       refreshPullRequestsRegistration: async ({ projectId }) => {

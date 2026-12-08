@@ -9,6 +9,7 @@ import {
   ProjectAvailabilityFrame,
   type ProjectAvailabilityLayout,
 } from '@core/features/projects/browser/components/project-availability-banner';
+import { useChangeProjectFolder } from '@core/features/projects/contributions/browser/use-change-project-folder';
 import { useConfirmDeleteProject } from '@core/features/projects/contributions/browser/use-confirm-delete-project';
 import { settingsViewDef } from '@core/features/settings/contributions/views';
 import { getUpdateStore } from '@core/features/updates/contributions/app-stores';
@@ -27,6 +28,7 @@ export const ProjectAvailabilityBoundary = observer(function ProjectAvailability
   const context = asAvailableProject(getProjectStore(projectId));
   const confirmDeleteProject = useConfirmDeleteProject();
   const openRelinkProject = useOpenModal('relinkProjectModal');
+  const changeProjectFolder = useChangeProjectFolder();
   const { navigate } = useNavigate();
   if (!context) return children;
 
@@ -59,6 +61,11 @@ export const ProjectAvailabilityBoundary = observer(function ProjectAvailability
         'update-client': () => {
           navigate(settingsViewDef({ tab: 'general' }));
           void getUpdateStore().check();
+        },
+        'locate-folder': () => {
+          void changeProjectFolder(projectId).then((changed) => {
+            if (changed) void context.host.recover();
+          });
         },
         'relink-project': () => openRelinkProject({ projectId }),
         'remove-project': () =>

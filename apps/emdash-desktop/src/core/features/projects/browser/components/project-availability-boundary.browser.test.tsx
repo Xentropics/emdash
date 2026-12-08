@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { ProjectAvailabilityBoundary } from '@core/features/projects/contributions/browser/project-availability-boundary';
 
 const mocks = vi.hoisted(() => ({
+  changeProjectFolder: vi.fn(),
   confirmDeleteProject: vi.fn(),
   navigate: vi.fn(),
   openRelinkProject: vi.fn(),
@@ -20,6 +21,10 @@ vi.mock('@core/features/machines/contributions/app-stores', () => ({
 vi.mock('@core/features/projects/api/browser/stores/project-selectors', () => ({
   asAvailableProject: (value: unknown) => value,
   getProjectStore: () => context.current,
+}));
+
+vi.mock('@core/features/projects/contributions/browser/use-change-project-folder', () => ({
+  useChangeProjectFolder: () => mocks.changeProjectFolder,
 }));
 
 vi.mock('@core/features/projects/contributions/browser/use-confirm-delete-project', () => ({
@@ -53,6 +58,7 @@ describe('ProjectAvailabilityBoundary', () => {
   let root: Root;
 
   beforeEach(() => {
+    mocks.changeProjectFolder.mockReset();
     mocks.confirmDeleteProject.mockReset();
     mocks.navigate.mockReset();
     mocks.openRelinkProject.mockReset();
@@ -119,6 +125,37 @@ describe('ProjectAvailabilityBoundary', () => {
       projectId: 'project-1',
       projectLabel: 'Review Project',
     });
+  });
+
+  it('lets a missing repository be located, then retries Project access', async () => {
+    const projectContext = context.current as {
+      project: { type: string; repositoryWorkspaceId: string | null };
+      host: { state: unknown };
+    };
+    projectContext.project.repositoryWorkspaceId = 'repository';
+    projectContext.host.state = {
+      kind: 'degraded',
+      situation: 'attention',
+      recovery: 'manual',
+      issue: { type: 'repository-missing', path: '/project' },
+    };
+    mocks.changeProjectFolder.mockResolvedValue(true);
+
+    await act(async () => {
+      root.render(
+        <ProjectAvailabilityBoundary projectId="project-1">
+          <main>Project shell</main>
+        </ProjectAvailabilityBoundary>
+      );
+    });
+
+    const locate = [...host.querySelectorAll('button')].find(
+      (button) => button.textContent === 'Locate Folder…'
+    );
+    expect(locate).toBeDefined();
+    await act(async () => locate?.click());
+    expect(mocks.changeProjectFolder).toHaveBeenCalledWith('project-1');
+    expect(mocks.recover).toHaveBeenCalledTimes(1);
   });
 
   it('places an inline availability banner directly before Project page content', async () => {

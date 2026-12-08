@@ -51,6 +51,11 @@ vi.mock('@core/features/projects/contributions/browser/use-confirm-delete-projec
   useConfirmDeleteProject: () => mocks.confirmDeleteProject,
 }));
 
+vi.mock(
+  '@core/features/projects/browser/components/settings-view/sections/project-folder-field',
+  () => ({ ProjectFolderField: () => null })
+);
+
 vi.mock('@core/features/projects/browser/components/settings-view/project-settings-form', () => ({
   ProjectSettingsForm: () => <div data-testid="project-settings-form">Settings Form</div>,
 }));

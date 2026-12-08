@@ -6,6 +6,7 @@ import {
   getProjectStore,
 } from '@core/features/projects/api/browser/stores/project-selectors';
 import { ProjectSettingsForm } from '@core/features/projects/browser/components/settings-view/project-settings-form';
+import { ProjectFolderField } from '@core/features/projects/browser/components/settings-view/sections/project-folder-field';
 import { getProjectLiveActionDisabledReason } from '@core/features/projects/contributions/browser/project-live-action-guard';
 import { useConfirmDeleteProject } from '@core/features/projects/contributions/browser/use-confirm-delete-project';
 import { projectViewDef } from '@core/features/projects/contributions/views';
@@ -101,6 +102,7 @@ export const SettingsPanel = observer(function SettingsPanel() {
       configMigrations={configMigrations}
       hostActionReason={hostActionReason}
       hostObservationKind={hostDomains?.kind ?? 'unavailable'}
+      leadingFields={<ProjectFolderField projectId={projectId} />}
       onSuccess={() => {}}
       save={(s) => store.save(s)}
       writeConfigToRepo={(request) => store.writeConfigToRepo(request)}

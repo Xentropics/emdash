@@ -2,6 +2,7 @@ import type { GitRemote } from '@emdash/core/runtimes/git/api';
 import type { Result } from '@emdash/shared';
 import { Field } from '@emdash/ui/react/primitives';
 import { observer } from 'mobx-react-lite';
+import type { ReactNode } from 'react';
 import { getGitRepositoryStore } from '@core/features/source-control/api/browser/stores/source-control-selectors';
 import type {
   MigrateProjectConfigRequest,
@@ -29,6 +30,8 @@ export interface ProjectSettingsFormProps {
   configMigrations: ProjectConfigMigration[];
   hostActionReason: string | null;
   hostObservationKind: ProjectHostObservation<unknown>['kind'];
+  /** Fields that do not depend on Host settings, shown first. */
+  leadingFields?: ReactNode;
   onSuccess: () => void;
   save: (
     patch: ProjectSettingsDomainPatch
@@ -50,6 +53,7 @@ export const ProjectSettingsForm = observer(function ProjectSettingsForm({
   configMigrations,
   hostActionReason,
   hostObservationKind,
+  leadingFields,
   onSuccess,
   save,
   writeConfigToRepo,
@@ -78,6 +82,7 @@ export const ProjectSettingsForm = observer(function ProjectSettingsForm({
           </p>
         ) : null}
         <Field.Group>
+          {leadingFields}
           <BaseProjectSettingsSection
             projectId={projectId}
             gitIdentityForm={formModel.form.gitIdentity}

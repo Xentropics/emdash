@@ -21,6 +21,16 @@ export const deleteWorkspaceInputSchema = z.object({
 });
 export type DeleteWorkspaceInput = z.infer<typeof deleteWorkspaceInputSchema>;
 
+/**
+ * Points a repository record at the folder it now lives in. The registry never moves
+ * files: the caller (or the user) already moved them, and the host only records where.
+ */
+export const relocateWorkspaceInputSchema = z.object({
+  workspaceId: z.string().min(1),
+  path: z.string().min(1),
+});
+export type RelocateWorkspaceInput = z.infer<typeof relocateWorkspaceInputSchema>;
+
 export const deleteWorktreeInputSchema = z.object({
   workspaceId: z.string().min(1),
   /** The branch is deletable independently of its worktree. */

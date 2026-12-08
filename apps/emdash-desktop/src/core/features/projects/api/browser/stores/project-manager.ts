@@ -11,7 +11,11 @@ import {
 import { remote, type RemoteModel } from '@emdash/wire/state';
 import { makeObservable, observable, runInAction } from 'mobx';
 import { getGithubClient } from '@core/features/github/api/browser/client';
-import { projectsWireContract, type ProjectCreationProgress } from '@core/features/projects/api';
+import {
+  projectsWireContract,
+  type ProjectCreationProgress,
+  type UpdateProjectPathError,
+} from '@core/features/projects/api';
 import { getProjectsWireClient } from '@core/features/projects/api/browser/client';
 import {
   createRegisteredProject,
@@ -689,6 +693,27 @@ export class ProjectManagerStore {
         store.context.context as ProjectContext
       );
     }
+  }
+
+  /**
+   * Points the Project at the folder its repository now lives in. Host refusals come
+   * back as typed errors for the caller to explain; nothing on disk moves.
+   */
+  async updateProjectPath(
+    projectId: string,
+    path: string
+  ): Promise<Result<{ path: string }, UpdateProjectPathError>> {
+    const result = await (await getProjectsWireClient()).updateProjectPath({ projectId, path });
+    if (!result.success) return result;
+
+    const store = this.projects.get(projectId);
+    const data = store?.data;
+    if (store && data) {
+      runInAction(() => {
+        store.updateData({ ...data, path: result.data.path });
+      });
+    }
+    return result;
   }
 
   removeUnregisteredProject(projectId: string): void {

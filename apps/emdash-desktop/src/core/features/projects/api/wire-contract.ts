@@ -7,7 +7,10 @@ import {
   trustRepositoryErrorSchema,
   trustRepositoryResultSchema,
 } from '@emdash/core/runtimes/git/api';
-import { projectConfigStateSchema } from '@emdash/core/runtimes/workspace-registry/api';
+import {
+  projectConfigStateSchema,
+  type RelocateWorkspaceError,
+} from '@emdash/core/runtimes/workspace-registry/api';
 import { runtimeResolveErrorSchema } from '@emdash/core/services/runtime-broker/api';
 import type { Result } from '@emdash/shared';
 import {
@@ -45,6 +48,13 @@ import type {
   ProjectSettingsError,
   ProjectSettingsPage,
 } from './project-settings-page';
+
+/** Why a Project could not be pointed at another folder; host refusals pass through. */
+export type UpdateProjectPathError =
+  | RelocateWorkspaceError
+  | { type: 'project-not-found'; projectId: string }
+  | { type: 'host-unavailable'; message: string }
+  | { type: 'mirror-conflict'; message: string };
 
 export const projectCreationErrorSchema = z.object({
   type: z.string(),
@@ -210,6 +220,10 @@ export const projectsWireContract = defineContract({
   updateProjectConnection: procedure({
     input: z.object({ projectId: z.string(), connectionId: z.string() }),
     output: z.void(),
+  }),
+  updateProjectPath: procedure({
+    input: z.object({ projectId: z.string(), path: z.string().min(1) }),
+    output: z.custom<Result<{ path: string }, UpdateProjectPathError>>(),
   }),
   renameProject: procedure({
     input: z.object({ projectId: z.string(), name: z.string().min(1) }),
