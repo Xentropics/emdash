@@ -68,11 +68,14 @@ export type DeleteWorktreeError = z.infer<typeof deleteWorktreeErrorSchema>;
  */
 export const relocateWorkspaceErrorSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('workspace-not-found'), workspaceId: z.string() }),
-  /** Only repository records relocate; worktrees already follow the disk by admin name. */
-  z.object({ type: z.literal('not-a-repository'), workspaceId: z.string() }),
+  /** Only project roots relocate; worktrees already follow the disk by admin name. */
+  z.object({ type: z.literal('not-a-project-root'), workspaceId: z.string() }),
   z.object({ type: z.literal('path-not-found'), path: z.string() }),
-  /** The chosen folder is not the top of a git repository (a plain folder or a worktree). */
-  z.object({ type: z.literal('not-a-repository-root'), path: z.string(), kind: z.string() }),
+  /**
+   * The chosen folder cannot hold this project: a linked worktree, a folder inside a
+   * repository, or a plain folder for a repository that still has worktrees.
+   */
+  z.object({ type: z.literal('unsuitable-folder'), path: z.string(), kind: z.string() }),
   /** Another registered workspace already owns the chosen folder. */
   z.object({ type: z.literal('path-conflict'), path: z.string(), workspaceId: z.string() }),
   /** Live sessions run in the current folder: a workspace never moves under them. */

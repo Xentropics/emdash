@@ -91,7 +91,7 @@ describe('updateProjectPath', () => {
 
   it('passes a Host refusal through and leaves the desktop unchanged', async () => {
     const relocateWorkspace = vi.fn(async () =>
-      err({ type: 'not-a-repository-root', path: '/new', kind: 'directory' })
+      err({ type: 'unsuitable-folder', path: '/new', kind: 'worktree' })
     );
     const invalidate = vi.fn(async () => undefined);
 
@@ -103,11 +103,77 @@ describe('updateProjectPath', () => {
       '/new'
     );
 
-    expect(result).toMatchObject({ success: false, error: { type: 'not-a-repository-root' } });
+    expect(result).toMatchObject({ success: false, error: { type: 'unsuitable-folder' } });
     expect(
       fixture.db.select().from(workspaces).where(eq(workspaces.id, 'repository')).get()?.path
     ).toBe('/old/repo');
     expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it('releases a folder a deleted project left registered, then relocates', async () => {
+    await fixture.db.insert(workspaces).values({
+      id: 'leftover',
+      type: 'local',
+      kind: 'directory',
+      location: 'local',
+      path: '/new/repo',
+      untrackedAt: '2026-12-10T00:00:00.000Z',
+    });
+    const relocateWorkspace = vi
+      .fn()
+      .mockResolvedValueOnce(
+        err({ type: 'path-conflict', path: '/new/repo', workspaceId: 'leftover' })
+      )
+      .mockImplementationOnce(async (input: { workspaceId: string; path: string }) =>
+        ok(hostRecord(input.workspaceId, input.path))
+      );
+    const deleteWorkspace = vi.fn(async () => ok(undefined));
+    const runtimes = {
+      client: vi.fn(async () => ok({ workspaceRegistry: { relocateWorkspace, deleteWorkspace } })),
+    } as unknown as Pick<RuntimeBroker, 'client'>;
+
+    const result = await updateProjectPath(
+      fixture.db,
+      runtimes,
+      { invalidate: vi.fn(async () => undefined) },
+      'project',
+      '/new/repo'
+    );
+
+    expect(result).toEqual({ success: true, data: { path: '/new/repo' } });
+    expect(deleteWorkspace).toHaveBeenCalledWith({ workspaceId: 'leftover' });
+    expect(relocateWorkspace).toHaveBeenCalledTimes(2);
+  });
+
+  it('never releases a folder another live project uses', async () => {
+    await fixture.db.insert(workspaces).values({
+      id: 'other-repository',
+      type: 'local',
+      kind: 'repository',
+      location: 'local',
+      path: '/new/repo',
+    });
+    await fixture.db
+      .insert(projects)
+      .values({ id: 'other', name: 'Other', repositoryWorkspaceId: 'other-repository' });
+    const relocateWorkspace = vi.fn(async () =>
+      err({ type: 'path-conflict', path: '/new/repo', workspaceId: 'other-repository' })
+    );
+    const deleteWorkspace = vi.fn();
+    const runtimes = {
+      client: vi.fn(async () => ok({ workspaceRegistry: { relocateWorkspace, deleteWorkspace } })),
+    } as unknown as Pick<RuntimeBroker, 'client'>;
+
+    const result = await updateProjectPath(
+      fixture.db,
+      runtimes,
+      { invalidate: vi.fn() },
+      'project',
+      '/new/repo'
+    );
+
+    expect(result).toMatchObject({ success: false, error: { type: 'path-conflict' } });
+    expect(deleteWorkspace).not.toHaveBeenCalled();
   });
 
   it('reports an unknown project without calling the Host', async () => {

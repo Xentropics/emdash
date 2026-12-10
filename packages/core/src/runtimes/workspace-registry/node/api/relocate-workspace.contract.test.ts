@@ -140,22 +140,44 @@ describe('workspace registry relocateWorkspace', () => {
     });
   });
 
-  it('refuses a folder that is not the top of a repository', async () => {
+  it('moves a plain-folder project, and a git-less project into a new repository', async () => {
+    const plain = path.join(root, 'notes');
+    await fs.mkdir(plain);
+    await wire.client.createWorkspace({ workspaceId: 'ws-dir', path: plain });
+
+    const renamed = path.join(root, 'notes-renamed');
+    await fs.rename(plain, renamed);
+    expect(
+      await wire.client.relocateWorkspace({ workspaceId: 'ws-dir', path: renamed })
+    ).toMatchObject({ success: true, data: { kind: 'directory', path: renamed } });
+
+    const repoPath = await makeRepo(root, 'now-a-repo');
+    expect(
+      await wire.client.relocateWorkspace({ workspaceId: 'ws-dir', path: repoPath })
+    ).toMatchObject({ success: true, data: { kind: 'repository', path: repoPath } });
+  });
+
+  it('refuses folders that cannot hold the project', async () => {
     const repoPath = await makeRepo(root, 'repo');
     const worktreePath = await makeWorktree(repoPath, root, 'feature');
     await wire.client.createWorkspace({ workspaceId: 'ws-repo', path: repoPath });
+    await wire.client.createWorkspace({ workspaceId: 'ws-wt', path: worktreePath });
     const plain = path.join(root, 'plain');
     await fs.mkdir(plain);
+    const otherRepo = await makeRepo(root, 'other');
+    const inside = path.join(otherRepo, 'sub');
+    await fs.mkdir(inside);
 
+    // A repository with worktrees only moves to another repository top.
     expect(
       await wire.client.relocateWorkspace({ workspaceId: 'ws-repo', path: plain })
-    ).toMatchObject({
-      success: false,
-      error: { type: 'not-a-repository-root', kind: 'directory' },
-    });
+    ).toMatchObject({ success: false, error: { type: 'unsuitable-folder', kind: 'directory' } });
     expect(
       await wire.client.relocateWorkspace({ workspaceId: 'ws-repo', path: worktreePath })
-    ).toMatchObject({ success: false, error: { type: 'not-a-repository-root', kind: 'worktree' } });
+    ).toMatchObject({ success: false, error: { type: 'path-conflict' } });
+    expect(
+      await wire.client.relocateWorkspace({ workspaceId: 'ws-repo', path: inside })
+    ).toMatchObject({ success: false, error: { type: 'unsuitable-folder' } });
     expect(
       await wire.client.relocateWorkspace({
         workspaceId: 'ws-repo',
@@ -163,6 +185,17 @@ describe('workspace registry relocateWorkspace', () => {
       })
     ).toMatchObject({ success: false, error: { type: 'path-not-found' } });
     expect((await listRecords())['ws-repo']).toMatchObject({ path: repoPath });
+  });
+
+  it('refuses a linked worktree folder as the new home', async () => {
+    const repoPath = await makeRepo(root, 'repo');
+    const worktreePath = await makeWorktree(repoPath, root, 'feature');
+    const plain = path.join(root, 'plain');
+    await fs.mkdir(plain);
+    await wire.client.createWorkspace({ workspaceId: 'ws-dir', path: plain });
+    expect(
+      await wire.client.relocateWorkspace({ workspaceId: 'ws-dir', path: worktreePath })
+    ).toMatchObject({ success: false, error: { type: 'unsuitable-folder', kind: 'worktree' } });
   });
 
   it('refuses a folder another workspace owns, and non-repository records', async () => {
@@ -181,7 +214,7 @@ describe('workspace registry relocateWorkspace', () => {
     });
     expect(
       await wire.client.relocateWorkspace({ workspaceId: 'ws-wt', path: otherPath })
-    ).toMatchObject({ success: false, error: { type: 'not-a-repository' } });
+    ).toMatchObject({ success: false, error: { type: 'not-a-project-root' } });
     expect(
       await wire.client.relocateWorkspace({ workspaceId: 'ws-unknown', path: otherPath })
     ).toMatchObject({ success: false, error: { type: 'workspace-not-found' } });

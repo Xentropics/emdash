@@ -14,12 +14,14 @@ export function describeUpdateProjectPathError(error: UpdateProjectPathError): s
   switch (error.type) {
     case 'path-not-found':
       return 'That folder does not exist.';
-    case 'not-a-repository-root':
+    case 'unsuitable-folder':
       return error.kind === 'worktree'
         ? 'That folder is a worktree. Choose the main repository folder.'
-        : 'That folder is not the top folder of a Git repository.';
+        : error.kind === 'directory'
+          ? 'That folder is inside a Git repository, or this project has worktrees and needs a Git repository folder.'
+          : 'That folder cannot be used for this project.';
     case 'path-conflict':
-      return 'Another project or workspace in Emdash already uses that folder.';
+      return 'Another project or task in Emdash uses that folder.';
     case 'workspace-active':
       return 'Agents or terminals are still running in the current folder. Stop them, then try again.';
     case 'inspect-failed':
@@ -27,8 +29,8 @@ export function describeUpdateProjectPathError(error: UpdateProjectPathError): s
     case 'host-unavailable':
     case 'mirror-conflict':
       return error.message;
-    case 'not-a-repository':
-      return 'Only a repository project can change its folder.';
+    case 'not-a-project-root':
+      return 'This project’s folder cannot be changed here.';
     case 'workspace-not-found':
     case 'project-not-found':
       return 'Emdash could not find this project’s repository record.';

@@ -530,7 +530,7 @@ export class WorkspaceRegistryRuntime {
   }
 
   /**
-   * Points a repository record at the folder the user moved it to. Held under the
+   * Points a project root (repository or plain folder) at the folder the user moved it to. Held under the
    * per-workspace claim like the other mutators; the path swap itself lands on the
    * mutation lane, re-checked against the live store. Identity survives: id, worktree
    * children, personal config, and attachments stay keyed as they were.
@@ -542,8 +542,8 @@ export class WorkspaceRegistryRuntime {
       await this.bootConfigHydration;
       const record = this.store.get(input.workspaceId);
       if (!record) return err({ type: 'workspace-not-found', workspaceId: input.workspaceId });
-      if (record.kind !== 'repository') {
-        return err({ type: 'not-a-repository', workspaceId: input.workspaceId });
+      if (record.kind === 'worktree') {
+        return err({ type: 'not-a-project-root', workspaceId: input.workspaceId });
       }
       const canonical = await canonicalizeWorkspacePath(input.path);
       if (canonical === null) return err({ type: 'path-not-found', path: input.path });
@@ -556,8 +556,16 @@ export class WorkspaceRegistryRuntime {
       if (inspection.kind === 'inspect-failed') {
         return err({ type: 'inspect-failed', path: canonical, message: inspection.message });
       }
-      if (inspection.kind !== 'repository') {
-        return err({ type: 'not-a-repository-root', path: canonical, kind: inspection.kind });
+      const hasWorktrees = this.store
+        .list()
+        .some((child) => child.kind === 'worktree' && child.parentId === record.id);
+      const folderFits =
+        inspection.kind === 'repository' ||
+        (inspection.kind === 'directory' &&
+          !hasWorktrees &&
+          !(await this.isInsideRepository(canonical)));
+      if (!folderFits) {
+        return err({ type: 'unsuitable-folder', path: canonical, kind: inspection.kind });
       }
       if (this.store.pathsEqual(record.path, canonical)) {
         // Same folder: nothing to relink; rescan so a stale 'missing' clears now.
@@ -581,7 +589,13 @@ export class WorkspaceRegistryRuntime {
         this.configs.delete(current.id);
         await this.refreshConfig(current.id, canonical);
         this.saveRecord(
-          { ...current, path: canonical, observedStatus: 'present', git: null },
+          {
+            ...current,
+            kind: inspection.kind,
+            path: canonical,
+            observedStatus: 'present',
+            git: null,
+          },
           this.clock.now()
         );
         return current.id;
@@ -601,6 +615,19 @@ export class WorkspaceRegistryRuntime {
         ? ok(this.toWire(current))
         : err({ type: 'workspace-not-found', workspaceId: input.workspaceId });
     });
+  }
+
+  /** A plain folder below a repository's top would silently become part of that repo. */
+  private async isInsideRepository(canonicalPath: string): Promise<boolean> {
+    const exec = this.gitContext.exec(canonicalPath, { tier: 'activation' });
+    try {
+      const { stdout } = await exec.exec(['rev-parse', '--is-inside-work-tree'], {
+        timeoutMs: 10_000,
+      });
+      return stdout.trim() === 'true';
+    } catch {
+      return false;
+    }
   }
 
   /**

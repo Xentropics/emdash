@@ -119,11 +119,12 @@ export const workspaceRegistryContract = defineContract({
   }),
 
   /**
-   * The one sanctioned path change of a registered repository: the user moved or
-   * renamed its folder and points the record at the new location. Identity (id,
-   * worktree children, personal config, attachments) survives; only path follows, the
-   * way moved worktrees relink by admin name on a scan. The new folder must be the top
-   * of a git repository that no other record owns. Linked worktrees are repaired
+   * The one sanctioned path change of a project root (repository or plain directory):
+   * the user moved or renamed its folder and points the record at the new location.
+   * Identity (id, worktree children, personal config, attachments) survives; path and
+   * host-detected kind follow, the way moved worktrees relink by admin name on a scan.
+   * The new folder must be a repository top or a plain folder that no other record
+   * owns; a repository with worktree records only moves to another repository top. Linked worktrees are repaired
    * (`git worktree repair`) so their `.git` files point at the new admin directory.
    * Refused while sessions run in the current folder; an activation without sessions
    * is deactivated first. Never moves or copies files.

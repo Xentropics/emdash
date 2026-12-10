@@ -4,10 +4,14 @@ import { and, eq, isNull } from 'drizzle-orm';
 import type { ProjectAttachmentManager } from '@core/features/projects/api/node/project-attachment-manager';
 import type { UpdateProjectPathError } from '@core/features/projects/api/wire-contract';
 import { operationHostRef } from '@core/features/workspaces/api/node/operation-host-ref';
-import { createWorkspaceRegistry } from '@core/features/workspaces/api/node/registry';
+import {
+  createWorkspaceRegistry,
+  liveWorkspaces,
+  workspaceRegistryTable as workspaces,
+} from '@core/features/workspaces/api/node/registry';
 import type { AppDb } from '@core/services/app-db/node/db';
 import { appDbPokes } from '@core/services/app-db/node/pokes';
-import { projects } from '@core/services/app-db/node/schema';
+import { projects, tasks } from '@core/services/app-db/node/schema';
 
 /**
  * Points a Project at the folder its repository now lives in, on the same Host. The
@@ -36,10 +40,22 @@ export async function updateProjectPath(
   const runtime = await runtimes.client(host);
   if (!runtime.success) return err({ type: 'host-unavailable', message: runtime.error.message });
 
-  const relocated = await runtime.data.workspaceRegistry.relocateWorkspace({
-    workspaceId: repository.id,
-    path,
-  });
+  const registryClient = runtime.data.workspaceRegistry;
+  let relocated = await registryClient.relocateWorkspace({ workspaceId: repository.id, path });
+  if (
+    !relocated.success &&
+    relocated.error.type === 'path-conflict' &&
+    isLeftoverRecord(db, relocated.error.workspaceId)
+  ) {
+    // A deleted project keeps its Host record (files are never touched), so its old
+    // folder stays claimed. Nothing in Emdash uses it any more: unregister and retry.
+    const released = await registryClient.deleteWorkspace({
+      workspaceId: relocated.error.workspaceId,
+    });
+    if (released.success) {
+      relocated = await registryClient.relocateWorkspace({ workspaceId: repository.id, path });
+    }
+  }
   if (!relocated.success) return err(relocated.error);
 
   const hostIdentity = {
@@ -68,4 +84,35 @@ export async function updateProjectPath(
   appDbPokes.workspaces.poke({ projectId });
   await attachments.invalidate(projectId, 'relink');
   return ok({ path: relocated.data.path });
+}
+
+/**
+ * True when no live Project, task, or tracked workspace refers to this Host record:
+ * what a deleted Project leaves behind. Unregistering it never touches files.
+ */
+function isLeftoverRecord(db: AppDb, workspaceId: string): boolean {
+  const tracked = db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(and(eq(workspaces.id, workspaceId), liveWorkspaces()))
+    .get();
+  if (tracked) return false;
+  const child = db
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(and(eq(workspaces.parentId, workspaceId), liveWorkspaces()))
+    .get();
+  if (child) return false;
+  const project = db
+    .select({ id: projects.id })
+    .from(projects)
+    .where(and(eq(projects.repositoryWorkspaceId, workspaceId), isNull(projects.deletedAt)))
+    .get();
+  if (project) return false;
+  const task = db
+    .select({ id: tasks.id })
+    .from(tasks)
+    .where(and(eq(tasks.workspaceId, workspaceId), isNull(tasks.deletedAt)))
+    .get();
+  return !task;
 }
