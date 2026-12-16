@@ -87,6 +87,7 @@ import {
   getProjectById,
   getProjectByPath,
 } from '@core/features/projects/node/operations/getProjects';
+import { createPickedFolderGit } from '@core/features/projects/node/operations/picked-folder-git';
 import { createProjectAttachmentAdapter } from '@core/features/projects/node/project-attachment-adapter';
 import { createProjectAttachmentManager } from '@core/features/projects/node/project-attachment-manager';
 import { migrateAppWorktreeRootToLocalHostDefault } from '@core/features/projects/node/settings/migrations/app-worktree-root';
@@ -166,7 +167,7 @@ import { sweepSessionHygiene } from '@main/core/runtime/operations/session-hygie
 import { createDesktopSessionIntentStores } from '@main/core/runtime/session-intent-stores';
 import { executeOAuthFlow } from '@main/core/shared/oauth-flow';
 import { getTerminalColorEnv } from '@main/core/terminal-shell/color-env';
-import { runLocalCommand } from '@main/core/utils/exec';
+import { getGitExecutable, runLocalCommand } from '@main/core/utils/exec';
 import { cleanupLegacyOperationsDatabases } from '@main/db/legacy-operations-cleanup';
 import type { DesktopRuntimes } from '@main/gateway/desktop-runtimes';
 import { createDesktopWorkspaceRuntimeAcquirer } from '@main/gateway/workspace-runtime';
@@ -939,6 +940,11 @@ export async function bootServices(
   void sessionHygieneSweep.runNow().catch((error) => {
     log.warn('session hygiene sweep failed', { error: String(error) });
   });
+  const projectCreationDependencies = {
+    db,
+    runtimes,
+    pickedFolderGit: createPickedFolderGit(getGitExecutable, infrastructure.ssh.manager),
+  };
   // Local MCP server: exposes Emdash's task tools to agents over loopback HTTP.
   // Constructed here so the MCP wire controller can resolve the managed "emdash"
   // agent-config entry; the listener itself starts in the background phase.
@@ -949,8 +955,8 @@ export async function bootServices(
     logger: log,
     projects: projectManager,
     projectCreation: {
-      inspectProjectPath: (params) => inspectProjectPath({ db, runtimes }, params),
-      createProject: (params) => createProject({ db, runtimes }, params),
+      inspectProjectPath: (params) => inspectProjectPath(projectCreationDependencies, params),
+      createProject: (params) => createProject(projectCreationDependencies, params),
     },
     runtimes,
     readProviderSettings: (key) => conversationPreferences.read(key),
