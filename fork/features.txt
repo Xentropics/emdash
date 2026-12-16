@@ -19,5 +19,7 @@ feat/mcp-projects-groups|apps/emdash-desktop/src/core/features/mcp/node/server/p
 # Upstream fixed this in v1.2.15 (#3585, viewSizes); skipped from that release on.
 fix/tui-resize-while-starting|packages/core/src/runtimes/tui-agents/node/runtime/runtime.ts|viewSizes
 feat/terminal-file-links|apps/emdash-desktop/src/core/features/terminals/browser/pty/file-link-detection.ts|QUOTED_PATH
+# v1.2.19 made the picked-folder git check required when adding a project.
+fix/mcp-picked-folder-git|apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts|createPickedFolderGit|origin/feat/mcp-projects-groups
 # Change a project's folder after it was moved or renamed.
 feat/project-relocate|packages/core/src/runtimes/workspace-registry/api/schemas/operations.ts|relocateWorkspaceInputSchema
