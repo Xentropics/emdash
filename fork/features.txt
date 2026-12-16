@@ -23,3 +23,5 @@ feat/terminal-file-links|apps/emdash-desktop/src/core/features/terminals/browser
 fix/mcp-picked-folder-git|apps/emdash-desktop/src/main/bootstrap/boot/phases/services.ts|createPickedFolderGit|origin/feat/mcp-projects-groups
 # Change a project's folder after it was moved or renamed.
 feat/project-relocate|packages/core/src/runtimes/workspace-registry/api/schemas/operations.ts|relocateWorkspaceInputSchema
+# Retry a slow login shell after startup, and show why a chat did not start.
+fix/shell-env-retry|packages/core/src/services/shell-env/node/capture.ts|captureShellEnvInBackground
