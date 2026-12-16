@@ -19,3 +19,5 @@ feat/mcp-projects-groups|apps/emdash-desktop/src/core/features/mcp/node/server/p
 # Upstream fixed this in v1.2.15 (#3585, viewSizes); skipped from that release on.
 fix/tui-resize-while-starting|packages/core/src/runtimes/tui-agents/node/runtime/runtime.ts|viewSizes
 feat/terminal-file-links|apps/emdash-desktop/src/core/features/terminals/browser/pty/file-link-detection.ts|QUOTED_PATH
+# Change a project's folder after it was moved or renamed.
+feat/project-relocate|packages/core/src/runtimes/workspace-registry/api/schemas/operations.ts|relocateWorkspaceInputSchema
