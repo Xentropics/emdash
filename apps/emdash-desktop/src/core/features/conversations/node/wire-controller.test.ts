@@ -11,6 +11,7 @@ import type { LiveSource } from '@emdash/wire/rpc';
 import { encodeTopic, isDownloadFileOpenResult, WireError, type WireFile } from '@emdash/wire/rpc';
 import { describe, expect, it, vi } from 'vitest';
 import { conversationsContract } from '../api';
+import { ConversationSessionStartError } from '../api/node/types';
 import type { ConversationsRuntimeResolveError as RuntimeResolveError } from '../api/runtime-adapter';
 import { getProviderSettingsService } from './provider-settings-service';
 import { createConversationsWireController } from './wire-controller';
@@ -28,12 +29,13 @@ vi.mock('./provider-settings-service', async () => {
   return { getProviderSettingsService: () => settings };
 });
 
+const hydrateConversation = vi.hoisted(() => vi.fn());
 vi.mock('@core/features/conversations/node/controller', () => ({
   createConversationOperations: () => ({
     getConversations: vi.fn(),
     createConversation: vi.fn(),
     deleteConversation: vi.fn(),
-    hydrateConversation: vi.fn(),
+    hydrateConversation,
     dehydrateConversation: vi.fn(),
     renameConversation: vi.fn(),
     getConversationsForTask: vi.fn(),
@@ -712,6 +714,24 @@ describe('createConversationsWireController', () => {
         attachmentId: 'attachment-1',
       })
     ).resolves.toEqual(err(resolveError));
+  });
+
+  it('answers why a chat did not start, and throws for any other failure', async () => {
+    const controller = setupController({ client: {} });
+    const location = {
+      projectId: target.projectId,
+      taskId: target.taskId,
+      conversationId: target.conversationId,
+    };
+
+    hydrateConversation.mockRejectedValueOnce(
+      new ConversationSessionStartError('claude was not found', { type: 'spawn-failed' })
+    );
+    await expect(controller.call('hydrateConversation', location)).resolves.toEqual(
+      err({ type: 'session-start-failed', message: 'claude was not found' })
+    );
+    hydrateConversation.mockRejectedValueOnce(new Error('Task not found'));
+    await expect(controller.call('hydrateConversation', location)).rejects.toThrow();
   });
 
   it('requires effective project attachment before live conversation calls', async () => {

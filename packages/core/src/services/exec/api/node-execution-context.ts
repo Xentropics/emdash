@@ -19,6 +19,7 @@ export type NodeExecutionContextOptions = {
   root?: string;
   env?: NodeJS.ProcessEnv | EnvSource;
   refreshShellEnv?: () => Promise<void>;
+  recoverShellEnv?: () => Promise<boolean>;
   platform?: NodeJS.Platform;
   fileExists?: FileExists;
 };
@@ -29,6 +30,7 @@ export class NodeExecutionContext implements IExecutionContext {
 
   private readonly lifetime = new AbortController();
   private readonly refreshShellEnvDelegate: (() => Promise<void>) | undefined;
+  private readonly recoverShellEnvDelegate: (() => Promise<boolean>) | undefined;
   private readonly platform: NodeJS.Platform;
   private readonly fileExists: FileExists | undefined;
 
@@ -36,6 +38,7 @@ export class NodeExecutionContext implements IExecutionContext {
     this.root = options.root ?? '';
     this.env = options.env;
     this.refreshShellEnvDelegate = options.refreshShellEnv;
+    this.recoverShellEnvDelegate = options.recoverShellEnv;
     this.platform = options.platform ?? process.platform;
     this.fileExists = options.fileExists;
   }
@@ -158,6 +161,10 @@ export class NodeExecutionContext implements IExecutionContext {
 
   async refreshShellEnv(): Promise<void> {
     await this.refreshShellEnvDelegate?.();
+  }
+
+  async recoverShellEnv(): Promise<boolean> {
+    return (await this.recoverShellEnvDelegate?.()) ?? false;
   }
 
   private signal(callerSignal?: AbortSignal): AbortSignal {

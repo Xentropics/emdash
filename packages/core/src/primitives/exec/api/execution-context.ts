@@ -46,6 +46,12 @@ export interface IExecutionContext {
   refreshShellEnv?(): Promise<void>;
 
   /**
+   * When the user's shell environment could not be read yet, waits a bounded time for the retry.
+   * True when a retry has succeeded, so a command missing from PATH is worth looking up again.
+   */
+  recoverShellEnv?(): Promise<boolean>;
+
+  /**
    * Run a command and stream stdout/stderr chunks to `onChunk`.
    * Resolves with the process exit code even when it is non-zero; callers
    * decide whether a non-zero exit is an error.

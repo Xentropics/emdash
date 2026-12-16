@@ -13,6 +13,7 @@ import type { LiveSource } from '@emdash/wire/rpc';
 import { createController, type CallMeta, type Controller } from '@emdash/wire/rpc';
 import { and, eq } from 'drizzle-orm';
 import { conversationRegistryTable as conversations } from '@core/features/conversations/api/node/registry';
+import { ConversationSessionStartError } from '@core/features/conversations/api/node/types';
 import { createConversationOperations } from '@core/features/conversations/node/controller';
 import type { CompensationRunner } from '@core/features/conversations/node/createConversation';
 import type { ProjectAttachmentError } from '@core/features/projects/api';
@@ -183,12 +184,17 @@ export function createConversationsWireController(
       conversationOperations.deleteConversation(projectId, taskId, conversationId),
     hydrateConversation: ({ projectId, taskId, conversationId, initialSize }) =>
       withAttachedProject(options.projects, projectId, async () => {
-        await conversationOperations.hydrateConversation(
-          projectId,
-          taskId,
-          conversationId,
-          initialSize
-        );
+        try {
+          await conversationOperations.hydrateConversation(
+            projectId,
+            taskId,
+            conversationId,
+            initialSize
+          );
+        } catch (error) {
+          if (!(error instanceof ConversationSessionStartError)) throw error;
+          return err({ type: 'session-start-failed' as const, message: error.reason });
+        }
         return ok<void>();
       }),
     dehydrateConversation: ({ projectId, taskId, conversationId }) =>

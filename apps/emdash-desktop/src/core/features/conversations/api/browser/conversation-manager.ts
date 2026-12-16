@@ -43,6 +43,9 @@ export type ConversationInitialSizeResolver = (
   conversationId?: string
 ) => Promise<{ cols: number; rows: number } | null>;
 
+/** Why a chat's agent did not start, kept until it does or the chat is closed. */
+export type ConversationStartFailure = { message: string; retrying: boolean };
+
 export class ConversationManagerStore implements Disposable {
   private _initialSizeResolver: ConversationInitialSizeResolver | null = null;
   private offAgentStatusChanged: (() => void) | null = null;
@@ -66,6 +69,7 @@ export class ConversationManagerStore implements Disposable {
   sessions = observable.map<string, PtySession>();
   activeTuiSessionIds = observable.set<string>();
   activeAcpSessionIds = observable.set<string>();
+  startFailures = observable.map<string, ConversationStartFailure>();
 
   constructor(
     private readonly projectId: string,
@@ -81,6 +85,7 @@ export class ConversationManagerStore implements Disposable {
         sessions: observable,
         activeTuiSessionIds: observable,
         activeAcpSessionIds: observable,
+        startFailures: observable,
         _hasObservedTuiSessions: observable,
         _hasObservedAcpSessions: observable,
         activeSessionIds: computed,
@@ -139,6 +144,7 @@ export class ConversationManagerStore implements Disposable {
     const session = this.sessions.get(conversationId);
     this.conversations.delete(conversationId);
     this.sessions.delete(conversationId);
+    this.startFailures.delete(conversationId);
     if (dispose) {
       conversation?.dispose();
       session?.destroy();
@@ -422,6 +428,26 @@ export class ConversationManagerStore implements Disposable {
     if (this.hostAccess?.liveAction.kind === 'disabled') {
       throw new Error('Live actions are unavailable for this Project.');
     }
+    const failure = this.startFailures.get(conversationId);
+    if (failure) {
+      runInAction(() =>
+        this.startFailures.set(conversationId, { message: failure.message, retrying: true })
+      );
+    }
+    try {
+      await this.startConversation(conversationId);
+      runInAction(() => this.startFailures.delete(conversationId));
+    } catch (error) {
+      const message =
+        error instanceof ConversationStartFailedError ? error.message : failure?.message;
+      if (message !== undefined && this.conversations.has(conversationId)) {
+        runInAction(() => this.startFailures.set(conversationId, { message, retrying: false }));
+      }
+      throw error;
+    }
+  }
+
+  private async startConversation(conversationId: string): Promise<void> {
     // Hydrate is a no-op spawn-wise for ACP conversations; only PTY-backed
     // conversations benefit from waiting on a pane measurement.
     const isPty = this.conversations.get(conversationId)?.data.type !== 'acp';
@@ -434,12 +460,17 @@ export class ConversationManagerStore implements Disposable {
       conversationId,
       initialSize,
     });
-    if (!result.success) throw new Error(result.error.type);
+    if (result.success) return;
+    if (result.error.type === 'session-start-failed') {
+      throw new ConversationStartFailedError(result.error.message);
+    }
+    throw new Error(result.error.type);
   }
 
   async dehydrateConversation(conversationId: string): Promise<void> {
     const session = this.sessions.get(conversationId);
     session?.dispose();
+    runInAction(() => this.startFailures.delete(conversationId));
     if (this.hostAccess?.liveAction.kind === 'disabled') return;
     const result = await (
       await getConversationsClient()
@@ -585,6 +616,11 @@ export class ConversationManagerStore implements Disposable {
           }
     );
   }
+}
+
+/** The host reported that the agent did not start; its message is readable by the user. */
+export class ConversationStartFailedError extends Error {
+  override readonly name = 'ConversationStartFailedError';
 }
 
 function conversationErrorMessage(

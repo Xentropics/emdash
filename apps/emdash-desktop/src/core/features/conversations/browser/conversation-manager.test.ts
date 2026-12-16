@@ -25,6 +25,8 @@ vi.mock('@emdash/ui/react/primitives', async (importOriginal) => ({
 
 vi.mock('@core/features/conversations/api/browser/client', () => ({
   getConversationsClient: async () => ({
+    hydrateConversation,
+    dehydrateConversation,
     tui: {
       sendInput: tuiSendInput,
     },
@@ -100,6 +102,50 @@ describe('ConversationManagerStore session hydration', () => {
     expect(frontendConnect).toHaveBeenCalledTimes(1);
 
     store.dispose();
+  });
+
+  it('keeps why a chat did not start until a retry succeeds', async () => {
+    const manager = new ConversationManagerStore(
+      'project-1',
+      'task-1',
+      [
+        {
+          id: 'conversation-1',
+          projectId: 'project-1',
+          taskId: 'task-1',
+          providerId: 'claude',
+          title: 'Conversation 1',
+          lastInteractedAt: null,
+          isInitialConversation: false,
+        },
+      ],
+      localSessionHost
+    );
+    const failed = {
+      success: false,
+      error: { type: 'session-start-failed', message: 'claude was not found' },
+    };
+    hydrateConversation.mockResolvedValueOnce(failed);
+    await expect(manager.hydrateConversation('conversation-1')).rejects.toThrow(
+      'claude was not found'
+    );
+    expect(manager.startFailures.get('conversation-1')).toEqual({
+      message: 'claude was not found',
+      retrying: false,
+    });
+
+    hydrateConversation.mockResolvedValueOnce({ success: true, data: undefined });
+    const retry = manager.hydrateConversation('conversation-1');
+    expect(manager.startFailures.get('conversation-1')?.retrying).toBe(true);
+    await retry;
+    expect(manager.startFailures.has('conversation-1')).toBe(false);
+
+    hydrateConversation.mockResolvedValueOnce(failed);
+    await manager.hydrateConversation('conversation-1').catch(() => {});
+    dehydrateConversation.mockResolvedValueOnce({ success: true, data: undefined });
+    await manager.dehydrateConversation('conversation-1');
+    expect(manager.startFailures.has('conversation-1')).toBe(false);
+    manager.dispose();
   });
 
   it('marks only starting and running TUI sessions active', () => {

@@ -111,7 +111,11 @@ export async function createWorkspaceServerRuntimeHost(
   });
   const hostDependencies = createHostDependenciesComponent({
     store: createJsonFileKeyValueStore({ path: paths.hostDependenciesStore }),
-    exec: new NodeExecutionContext({ env, refreshShellEnv: () => options.shellEnv.refresh() }),
+    exec: new NodeExecutionContext({
+      env,
+      refreshShellEnv: () => options.shellEnv.refresh(),
+      recoverShellEnv: () => options.shellEnv.recover(),
+    }),
     logger: options.logger,
   }).create({
     scope: options.scope.child('host-dependencies'),

@@ -1,5 +1,6 @@
 import type { Disposable } from '@emdash/shared/concurrency';
 import { systemClock, type Clock, type TimerHandle } from '@emdash/shared/scheduling';
+import { ConversationStartFailedError } from '@core/features/conversations/api/browser/conversation-manager';
 
 export type ConversationSessionAdapter = {
   hydrateConversation(conversationId: string): Promise<void>;
@@ -21,10 +22,18 @@ type SessionState = 'stopped' | 'starting' | 'running' | 'stopping';
 
 export const DEHYDRATE_RETRY_DELAY_MS = 500;
 
+/**
+ * When to try again after the agent did not start. Its command can be missing only because the
+ * login shell is still slow after a reboot, which the host waits out for up to a minute.
+ */
+export const START_RETRY_DELAYS_MS = [5_000, 10_000, 20_000] as const;
+
 type Entry = {
   desired: boolean;
   state: SessionState;
   dehydrateRetryTimer: TimerHandle | null;
+  startRetryTimer: TimerHandle | null;
+  startRetries: number;
 };
 
 export class ConversationHydrationReconciler implements Disposable {
@@ -64,6 +73,7 @@ export class ConversationHydrationReconciler implements Disposable {
     // Activation asks the host to check liveness again. A prior successful
     // hydrate only records our attachment, not whether its process survives.
     if (entry.state === 'running') entry.state = 'stopped';
+    this.resetStartRetries(entry);
     this.reconcile(conversationId, entry);
   }
 
@@ -80,7 +90,13 @@ export class ConversationHydrationReconciler implements Disposable {
   private getOrCreateEntry(id: string): Entry {
     const existing = this.entries.get(id);
     if (existing) return existing;
-    const entry: Entry = { desired: false, state: 'stopped', dehydrateRetryTimer: null };
+    const entry: Entry = {
+      desired: false,
+      state: 'stopped',
+      dehydrateRetryTimer: null,
+      startRetryTimer: null,
+      startRetries: 0,
+    };
     this.entries.set(id, entry);
     return entry;
   }
@@ -109,11 +125,13 @@ export class ConversationHydrationReconciler implements Disposable {
         conversationId: id,
         error,
       });
+      if (error instanceof ConversationStartFailedError) this.scheduleStartRetry(id, entry);
       this.cleanupIfIdle(id, entry);
       return;
     }
 
     entry.state = 'running';
+    this.resetStartRetries(entry);
     // intent may have flipped while we awaited — tear down if no longer wanted
     if (entry.desired) return;
     void this.dehydrate(id, entry, 'stale-hydrate');
@@ -163,6 +181,7 @@ export class ConversationHydrationReconciler implements Disposable {
   private cleanupIfIdle(id: string, entry: Entry): void {
     if (entry.desired || entry.state !== 'stopped') return;
     this.clearDehydrateRetry(entry);
+    this.resetStartRetries(entry);
     this.entries.delete(id);
   }
 
@@ -174,6 +193,23 @@ export class ConversationHydrationReconciler implements Disposable {
       this.reconcile(id, entry);
       this.cleanupIfIdle(id, entry);
     });
+  }
+
+  private scheduleStartRetry(id: string, entry: Entry): void {
+    const delay = START_RETRY_DELAYS_MS[entry.startRetries];
+    if (this.disposed || !entry.desired || delay === undefined) return;
+    entry.startRetries += 1;
+    void entry.startRetryTimer?.dispose();
+    entry.startRetryTimer = this.clock.schedule(delay, () => {
+      entry.startRetryTimer = null;
+      if (this.entries.get(id) === entry) this.reconcile(id, entry);
+    });
+  }
+
+  private resetStartRetries(entry: Entry): void {
+    void entry.startRetryTimer?.dispose();
+    entry.startRetryTimer = null;
+    entry.startRetries = 0;
   }
 
   private clearDehydrateRetry(entry: Entry): void {

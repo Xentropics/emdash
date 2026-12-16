@@ -1,9 +1,11 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import { err, ok, type Result } from '@emdash/shared';
 import { recordSpawn } from '@emdash/shared/perf';
 import { SHELL_ENV_CAPTURE_GUARD, type ShellEnvCapture, type ShellEnvCaptureError } from './types';
+
+const MAX_OUTPUT_BYTES = 1024 * 1024;
 
 export type CaptureShellEnvOptions = {
   readonly baseEnv?: NodeJS.ProcessEnv;
@@ -43,13 +45,8 @@ export async function captureShellEnv(
   const shellEnvProbeOptions = {
     encoding: 'utf8' as const,
     timeout: options.timeoutMs ?? 5_000,
-    maxBuffer: 1024 * 1024,
-    env: {
-      ...baseEnv,
-      ...SHELL_ENV_CAPTURE_GUARD,
-    },
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'],
+    maxBuffer: MAX_OUTPUT_BYTES,
+    ...probeSpawnOptions(baseEnv),
   };
   recordSpawn('shell', shell);
   const result = spawnSync(shell, ['-ilc', 'env'], shellEnvProbeOptions);
@@ -59,6 +56,7 @@ export async function captureShellEnv(
       type: 'capture-failed',
       shell,
       message: result.error.message,
+      ...((result.error as NodeJS.ErrnoException).code === 'ETIMEDOUT' && { timedOut: true }),
     });
   }
 
@@ -75,6 +73,81 @@ export async function captureShellEnv(
     source: 'login-shell',
     capturedAt: now(),
   });
+}
+
+/**
+ * The same probe without blocking the calling process, so it can wait much longer. Used to retry
+ * after {@link captureShellEnv} timed out, for example while the machine is busy after a reboot.
+ */
+export async function captureShellEnvInBackground(
+  options: CaptureShellEnvOptions & { readonly timeoutMs: number }
+): Promise<Result<ShellEnvCapture, ShellEnvCaptureError>> {
+  const baseEnv = options.baseEnv ?? process.env;
+  const now = options.now ?? Date.now;
+  const shell = resolveLoginShell(baseEnv);
+
+  return new Promise((resolve) => {
+    const fail = (message: string, timedOut = false) =>
+      settle(
+        err({ type: 'capture-failed', shell, message, ...(timedOut && { timedOut }) } as const)
+      );
+    const settle = (result: Result<ShellEnvCapture, ShellEnvCaptureError>) => {
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    recordSpawn('shell', shell);
+    const child = spawn(shell, ['-ilc', 'env'], probeSpawnOptions(baseEnv));
+    const timer = setTimeout(() => {
+      killProbe(child.pid);
+      fail(`${shell} did not answer within ${options.timeoutMs} ms`, true);
+    }, options.timeoutMs);
+
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
+      stdout += chunk;
+      if (stdout.length <= MAX_OUTPUT_BYTES) return;
+      killProbe(child.pid);
+      fail('shell env capture produced too much output');
+    });
+    child.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+      if (stderr.length < MAX_OUTPUT_BYTES) stderr += chunk;
+    });
+    child.on('error', (error) => fail(error.message));
+    // 'close', not 'exit': only then has all output been read.
+    child.on('close', (status) => {
+      if (status !== 0) {
+        fail(stderr.trim() || `shell env capture exited with status ${status}`);
+        return;
+      }
+      settle(
+        ok({
+          env: withoutCaptureGuard(parseEnvOutput(stdout)),
+          source: 'login-shell',
+          capturedAt: now(),
+        })
+      );
+    });
+  });
+}
+
+function probeSpawnOptions(baseEnv: NodeJS.ProcessEnv) {
+  return {
+    env: { ...baseEnv, ...SHELL_ENV_CAPTURE_GUARD },
+    detached: true,
+    stdio: ['ignore', 'pipe', 'pipe'] as ['ignore', 'pipe', 'pipe'],
+  };
+}
+
+/** The probe is detached, so it leads its own process group: stop what it started too. */
+function killProbe(pid: number | undefined): void {
+  if (pid === undefined) return;
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    // Already gone.
+  }
 }
 
 function withoutCaptureGuard(env: Record<string, string>): Record<string, string> {

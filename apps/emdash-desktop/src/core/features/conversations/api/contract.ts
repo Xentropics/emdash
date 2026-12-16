@@ -54,6 +54,12 @@ const hostSessionsKey = z.object({
   projectId: z.string(),
 });
 
+/** The agent process did not start; `message` is readable by the user. */
+export const conversationStartFailedErrorSchema = z.object({
+  type: z.literal('session-start-failed'),
+  message: z.string(),
+});
+
 const projectAttachmentFailureSchema = z.object({
   success: z.literal(false),
   error: projectAttachmentErrorSchema,
@@ -223,7 +229,7 @@ export const conversationsContract = defineContract({
       initialSize: z.object({ cols: z.number(), rows: z.number() }).optional(),
     }),
     data: z.void(),
-    error: projectAttachmentErrorSchema,
+    error: z.union([projectAttachmentErrorSchema, conversationStartFailedErrorSchema]),
   }),
   dehydrateConversation: fallible({
     input: conversationLocation,

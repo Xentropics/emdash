@@ -115,6 +115,30 @@ describe('HostDependenciesRuntime.runInstallCommand', () => {
     expect(progress).toHaveBeenCalledWith({ phase: 'refreshing' });
   });
 
+  it('looks a missing dependency up again once the shell environment has recovered', async () => {
+    const { exec, setInstalled } = createFakeExec({});
+    exec.recoverShellEnv = vi.fn(async () => {
+      setInstalled(true);
+      return true;
+    });
+    const runtime = createRuntime(exec);
+
+    expect((await runtime.resolve('fake-agent')).success).toBe(true);
+    expect((await runtime.resolve('fake-agent')).success).toBe(true);
+    // Found the second time, so there was nothing to recover.
+    expect(exec.recoverShellEnv).toHaveBeenCalledOnce();
+  });
+
+  it('reports a dependency missing when the shell environment did not recover', async () => {
+    const { exec } = createFakeExec({});
+    exec.recoverShellEnv = vi.fn(async () => false);
+
+    expect(await createRuntime(exec).resolve('fake-agent')).toEqual({
+      success: false,
+      error: { type: 'missing', id: 'fake-agent' },
+    });
+  });
+
   it('classifies permission output for on-failure commands and offers sudo retry', async () => {
     const { exec } = createFakeExec({
       hostElevation: 'passwordless-sudo',

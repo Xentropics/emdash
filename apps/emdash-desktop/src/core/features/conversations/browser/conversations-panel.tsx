@@ -1,4 +1,5 @@
 import { EmptyState } from '@emdash/ui/react/components';
+import { Button } from '@emdash/ui/react/primitives';
 import { observer } from 'mobx-react-lite';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppSettingsKey } from '@core/features/settings/api/browser/use-app-settings-key';
@@ -24,6 +25,7 @@ import {
   activeConversationResource,
   activeConversationId as getActiveConversationId,
 } from './pane-selectors';
+import { getConversationSessionManager } from './stores/conversation-session-manager';
 import { createConversationTerminalAttachments } from './terminal-attachments';
 
 export const ConversationsPanel = observer(function ConversationsPanel() {
@@ -54,6 +56,7 @@ export const ConversationsPanel = observer(function ConversationsPanel() {
     : null;
   const activeSessionId = activeSession?.sessionId ?? null;
   const conversationId = activeConversation?.data.id;
+  const startFailure = conversationId ? conversations.startFailures.get(conversationId) : undefined;
   const attachments = useMemo(
     () => (conversationId ? createConversationTerminalAttachments(conversationId) : undefined),
     [conversationId]
@@ -161,6 +164,25 @@ export const ConversationsPanel = observer(function ConversationsPanel() {
             <div className="flex min-h-0 flex-1 flex-col">
               {disabledReason && activeSession?.status !== 'ready' ? (
                 <EmptyState label="Conversation unavailable" description={disabledReason} />
+              ) : conversationId && startFailure ? (
+                // Instead of the terminal: without an agent it would only be blank.
+                <div role="alert" className="flex min-h-0 flex-1">
+                  <EmptyState
+                    label="This chat could not start"
+                    description={startFailure.message}
+                    action={
+                      <Button
+                        variant="primary"
+                        disabled={startFailure.retrying}
+                        onClick={() =>
+                          getConversationSessionManager(taskId).retryHydration(conversationId)
+                        }
+                      >
+                        {startFailure.retrying ? 'Retrying…' : 'Retry'}
+                      </Button>
+                    }
+                  />
+                </div>
               ) : activeSessionId && attachments && terminalShown && activeSession?.pty ? (
                 <div ref={terminalContainerRef} className="relative flex h-full min-h-0 flex-1">
                   <RetainTerminalFocus container={containerRef} focusPending={focusPendingRef} />

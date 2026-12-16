@@ -107,24 +107,40 @@ describe('captureShellEnv', () => {
   // 99d73613b6: a probe whose spawn failed (timeout, ENOENT) has `error` set and
   // `status: null`; it was taken as an empty successful capture.
   it.each([
-    ['timeout', Object.assign(new Error('spawnSync /bin/bash ETIMEDOUT'), { code: 'ETIMEDOUT' })],
-    ['missing shell', Object.assign(new Error('spawnSync /bin/bash ENOENT'), { code: 'ENOENT' })],
-  ])('returns a capture error when the probe fails to run (%s)', async (_label, error) => {
-    userInfoMock.mockReturnValueOnce({ shell: '/bin/bash' });
-    existsSyncMock.mockReturnValue(true);
-    spawnSyncMock.mockReturnValueOnce({
-      error,
-      status: null,
-      signal: 'SIGTERM',
-      stderr: '',
-      stdout: '',
-    });
+    [
+      'timeout',
+      true,
+      Object.assign(new Error('spawnSync /bin/bash ETIMEDOUT'), { code: 'ETIMEDOUT' }),
+    ],
+    [
+      'missing shell',
+      false,
+      Object.assign(new Error('spawnSync /bin/bash ENOENT'), { code: 'ENOENT' }),
+    ],
+  ])(
+    'returns a capture error when the probe fails to run (%s)',
+    async (_label, timedOut, error) => {
+      userInfoMock.mockReturnValueOnce({ shell: '/bin/bash' });
+      existsSyncMock.mockReturnValue(true);
+      spawnSyncMock.mockReturnValueOnce({
+        error,
+        status: null,
+        signal: 'SIGTERM',
+        stderr: '',
+        stdout: '',
+      });
 
-    const result = await captureShellEnv({ baseEnv: { SHELL: '/bin/bash' } });
+      const result = await captureShellEnv({ baseEnv: { SHELL: '/bin/bash' } });
 
-    expect(result).toEqual({
-      success: false,
-      error: { type: 'capture-failed', shell: '/bin/bash', message: error.message },
-    });
-  });
+      expect(result).toEqual({
+        success: false,
+        error: {
+          type: 'capture-failed',
+          shell: '/bin/bash',
+          message: error.message,
+          ...(timedOut && { timedOut }),
+        },
+      });
+    }
+  );
 });

@@ -240,7 +240,11 @@ function startDesktopWorkersWithHost(
   };
   const hostDependencies = createHostDependenciesComponent({
     store: desktopKeyValueStore,
-    exec: new NodeExecutionContext({ env: process.env, refreshShellEnv: refreshUserEnv }),
+    exec: new NodeExecutionContext({
+      env: process.env,
+      refreshShellEnv: refreshUserEnv,
+      recoverShellEnv: () => userShellEnvManager.recover(),
+    }),
     logger: log,
   }).create({
     scope: workerScope,

@@ -67,7 +67,8 @@ export function getUserShellEnv(): Record<string, string> {
 /**
  * Starts `$SHELL -ilc 'env'` with a 5 s timeout and returns immediately. On
  * any error (timeout, missing shell, restricted environment) the manager logs
- * a warning and retains a sanitized usable environment.
+ * a warning and retains a sanitized usable environment; after a timeout it
+ * also retries in the background with much more time.
  *
  * Spawn-capable runtimes request the separately owned snapshot through the
  * parent controller; the manager makes their first request await this capture.

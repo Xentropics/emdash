@@ -16,6 +16,11 @@ const state = vi.hoisted(() => ({
   hostReady: true,
   now: 10_000,
   sent: [] as string[],
+  startFailures: new Map<string, { message: string; retrying: boolean }>(),
+}));
+const retryHydration = vi.hoisted(() => vi.fn());
+vi.mock('./stores/conversation-session-manager', () => ({
+  getConversationSessionManager: () => ({ retryHydration }),
 }));
 
 vi.mock('@core/features/terminals/contributions/browser/pty/pty-pane', () => ({
@@ -82,7 +87,10 @@ vi.mock('./pane-selectors', () => ({
 vi.mock('@core/features/workbench/api/browser/task-composition-context', () => ({
   useTaskComposition: () => ({ focusedRegion: 'other', setFocusedRegion: () => {} }),
   useWorkspaceId: () => 'workspace-1',
-  useConversations: () => ({ sessions: new Map([['conversation-1', state.session]]) }),
+  useConversations: () => ({
+    sessions: new Map([['conversation-1', state.session]]),
+    startFailures: state.startFailures,
+  }),
 }));
 
 function agentInput(): HTMLTextAreaElement | null {
@@ -168,6 +176,23 @@ describe('ConversationsPanel focus across a session re-attach (#3452)', () => {
 
     expect(agentInput()).not.toBeNull();
     expect(document.activeElement).toBe(agentInput());
+  });
+
+  it('shows why the agent did not start, with a retry, instead of a blank terminal', async () => {
+    state.startFailures.set('conversation-1', { message: 'claude was not found', retrying: false });
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    await act(async () => {
+      root.render(<ConversationsPanel />);
+    });
+    await settle();
+    state.startFailures.clear();
+
+    expect(agentInput()).toBeNull();
+    const alert = host.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain('claude was not found');
+    await act(async () => alert?.querySelector('button')?.click());
+    expect(retryHydration).toHaveBeenCalledWith('conversation-1');
   });
 
   it('does not take focus when the agent terminal did not have it', async () => {

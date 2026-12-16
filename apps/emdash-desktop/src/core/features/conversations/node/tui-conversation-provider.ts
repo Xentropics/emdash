@@ -3,10 +3,11 @@ import type { HostRef } from '@emdash/core/primitives/host/api';
 import type { TuiAgentStartInput } from '@emdash/core/runtimes/tui-agents/api';
 import { and, eq } from 'drizzle-orm';
 import { conversationRegistryTable as conversations } from '@core/features/conversations/api/node/registry';
-import type {
-  ConversationProvider,
-  EnsureConversationSessionRequest,
-  EnsureConversationSessionResult,
+import {
+  ConversationSessionStartError,
+  type ConversationProvider,
+  type EnsureConversationSessionRequest,
+  type EnsureConversationSessionResult,
 } from '@core/features/conversations/api/node/types';
 import type { TaskSessionLaunchContextSource } from '@core/features/tasks/api/node/task-session-launch-context';
 import type { ProviderCustomConfig } from '@core/primitives/app-settings/api';
@@ -92,7 +93,11 @@ export class TuiConversationProvider implements ConversationProvider {
       ? await this.tuiAgents.resume(input)
       : await this.tuiAgents.startSession(input);
     if (!result.success) {
-      throw new Error(`TUI session failed to start: ${JSON.stringify(result.error)}`);
+      const { error } = result;
+      throw new ConversationSessionStartError(
+        'message' in error ? error.message : `The agent could not start (${error.type}).`,
+        error
+      );
     }
     return { outcome: result.data.outcome };
   }

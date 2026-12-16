@@ -34,7 +34,11 @@ import {
   type TuiSessionsListModel,
 } from '#runtimes/tui-agents/node/state/live-models';
 import { TuiWorkspaceTrust } from '#runtimes/tui-agents/node/trust/workspace-trust';
-import type { AgentCommand, ResolvedTuiProvider } from '#services/agent-plugins/api/plugins';
+import type {
+  AgentCommand,
+  AgentHostError,
+  ResolvedTuiProvider,
+} from '#services/agent-plugins/api/plugins';
 import { AgentHookInstaller } from '#services/agent-plugins/node';
 import {
   noopConversationLifecycleReporter,
@@ -700,7 +704,7 @@ export class TuiAgentsRuntime {
     if (!this.isCurrentGeneration(config.input.conversationId, generation)) {
       return this.cancelledSpawn(config.input.conversationId);
     }
-    if (!commandResult.success) return fail(JSON.stringify(commandResult.error));
+    if (!commandResult.success) return fail(commandErrorMessage(commandResult.error));
     let command = commandResult.data;
     if (config.input.trustWorkspace === true) {
       await this.workspaceTrust.ensureTrusted({
@@ -1506,6 +1510,17 @@ export class TuiAgentsRuntime {
     const identity = decodeLegacyTmuxSessionName(tmuxSessionName);
     return this.normalizePlatformInput(identity ? { ...current, tmux: { identity } } : current);
   }
+}
+
+/** Shown to the user where the terminal would be. */
+function commandErrorMessage(error: AgentHostError): string {
+  if (error.type === 'cli-not-found') {
+    return (
+      `Emdash could not find the command for '${error.providerId}'. Check that it is installed ` +
+      `and that a new terminal window can run it. (${error.message})`
+    );
+  }
+  return JSON.stringify(error);
 }
 
 function workspaceLabel(path: string): string {

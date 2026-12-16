@@ -171,7 +171,11 @@ export class HostDependenciesRuntime {
     selection?: HostDependencySelection
   ): Promise<HostDependencyResolveResult> {
     if (selection !== undefined) return this.resolveSelection(id, selection);
-    const view = await this.settleView(id);
+    let view = await this.settleView(id);
+    // Missing may only mean the login shell has not told us the user's PATH yet.
+    if (view.success && !view.data.resolved && (await this.deps.exec.recoverShellEnv?.())) {
+      view = await this.settleView(id);
+    }
     if (!view.success) return view;
     if (!view.data.resolved) return err(view.data.error ?? { type: 'missing', id });
     return ok(view.data.resolved);

@@ -19,7 +19,19 @@ export type EnsureConversationSessionResult = {
   outcome: EnsureConversationSessionOutcome;
 };
 
+/** The host reported why the agent did not start. */
+export class ConversationSessionStartError extends Error {
+  override readonly name = 'ConversationSessionStartError';
+  constructor(
+    readonly reason: string,
+    detail: unknown
+  ) {
+    super(`TUI session failed to start: ${JSON.stringify(detail)}`);
+  }
+}
+
 export interface ConversationProvider {
+  /** Rejects with {@link ConversationSessionStartError} when the agent does not start. */
   ensureSession(
     request: EnsureConversationSessionRequest
   ): Promise<EnsureConversationSessionResult>;

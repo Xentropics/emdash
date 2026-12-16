@@ -1,8 +1,10 @@
 import { createManualClock } from '@emdash/shared/testing';
 import { describe, expect, it, vi } from 'vitest';
+import { ConversationStartFailedError } from '@core/features/conversations/api/browser/conversation-manager';
 import {
   ConversationHydrationReconciler,
   DEHYDRATE_RETRY_DELAY_MS,
+  START_RETRY_DELAYS_MS,
   type ConversationSessionAdapter,
 } from './conversation-hydration-reconciler';
 
@@ -56,6 +58,35 @@ describe('ConversationHydrationReconciler', () => {
     resume.resolve();
     await resume.promise;
     reconciler.sync(['conversation-1']);
+    expect(hydrateConversation).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries a chat whose agent did not start, a limited number of times', async () => {
+    const { reconciler, hydrateConversation, clock } = makeHarness();
+    hydrateConversation.mockRejectedValue(new ConversationStartFailedError('claude not found'));
+
+    reconciler.sync(['conversation-1']);
+    for (const [index, delay] of START_RETRY_DELAYS_MS.entries()) {
+      await vi.waitFor(() => expect(hydrateConversation).toHaveBeenCalledTimes(index + 1));
+      await clock.advanceBy(delay);
+    }
+    await vi.waitFor(() => expect(hydrateConversation).toHaveBeenCalledTimes(4));
+    await clock.advanceBy(600_000);
+    expect(hydrateConversation).toHaveBeenCalledTimes(4);
+  });
+
+  it('does not retry a start once the chat is closed, or after another kind of failure', async () => {
+    const { reconciler, hydrateConversation, clock } = makeHarness();
+    hydrateConversation.mockRejectedValueOnce(new ConversationStartFailedError('not found'));
+    reconciler.sync(['conversation-1']);
+    await Promise.resolve();
+    await Promise.resolve();
+    reconciler.sync([]);
+    hydrateConversation.mockRejectedValueOnce(new Error('offline'));
+    reconciler.sync(['conversation-2']);
+    await Promise.resolve();
+    await Promise.resolve();
+    await clock.advanceBy(600_000);
     expect(hydrateConversation).toHaveBeenCalledTimes(2);
   });
 
